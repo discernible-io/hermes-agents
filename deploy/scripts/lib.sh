@@ -947,13 +947,14 @@ normalize_tls_certs() {
   local cert_dir f
   cert_dir="$(hermes_app_dir)/certs"
   chmod 711 "$cert_dir" || true
-  for f in privkey.pem tls.key; do
+  # Include hermes-suffixed LE/exchanged keys used by multi-host nginx.conf.
+  for f in privkey.pem tls.key privkey-hermes.pem; do
     if [[ -f "$cert_dir/$f" ]]; then
       podman unshare chown 101:101 "$cert_dir/$f" || true
       podman unshare chmod 600 "$cert_dir/$f" || true
     fi
   done
-  for f in fullchain.pem chain.pem cert.pem tls.crt; do
+  for f in fullchain.pem chain.pem cert.pem tls.crt fullchain-hermes.pem; do
     if [[ -f "$cert_dir/$f" ]]; then
       podman unshare chown 101:101 "$cert_dir/$f" || true
       podman unshare chmod 644 "$cert_dir/$f" || true
@@ -1104,7 +1105,14 @@ PY
 
 stop_hermes_pod_stack() {
   local name nginx_name pod_name auth_name owned_pod=1 share_nginx=0 fleet_nginx
+  local saved_profile="${HERMES_PROFILE:-}"
   load_env
+  # load_env sources fleet IDENTYCLAW_AUTH_PORT=9910 (Lemuel). After
+  # prepare_app_for_container the profile env.local is often unreadable, so
+  # re-apply AGENT_* overrides or join-pod auth binds the wrong port and crash-loops.
+  if [[ -n "$saved_profile" ]]; then
+    select_profile "$saved_profile"
+  fi
   name="${HERMES_CONTAINER:-hermes}"
   nginx_name="${HERMES_NGINX_CONTAINER:-hermes-nginx}"
   auth_name="${HERMES_IDENTYCLAW_AUTH_CONTAINER:-hermes-identyclaw-auth}"

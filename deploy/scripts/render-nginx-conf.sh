@@ -10,9 +10,9 @@
 #   A2A_PORT             A2A JSON-RPC + /api/login* (default 9900)
 #   IDENTYCLAW_HOOKS_PORT  RODiT /hooks/* (default 9911)
 #
-# Shared Hermes ingress (Olivia on same :10443 / :7443 via SNI):
+# Shared Hermes ingress (AGENT_B on same :10443 / public :8443 via SNI):
 #   AGENT_B_PUBLIC_HOST + AGENT_B_{TELEGRAM_WEBHOOK,WEBHOOK,A2A,HOOKS}_PORT
-#   → upstreams hermes_*_olivia + second vhost. OpenClaw keeps :8443.
+#   → upstreams hermes_*_olivia + second vhost (optional fullchain-hermes.pem).
 set -euo pipefail
 
 REPO_ROOT="${REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -50,6 +50,15 @@ mkdir -p "$(dirname "$out")"
 render_hermes_server() {
   local s_name="$1" listen_port="$2" wh="$3" tg="$4" a2a="$5" hooks="$6"
   local up_suffix="${7:-}"
+  local cert="/app/certs/fullchain.pem"
+  local key="/app/certs/privkey.pem"
+  # Secondary SNI host (AGENT_B / hermes.dihola.io) may use a dedicated PEM pair.
+  local app_certs
+  app_certs="$(hermes_fleet_dir)/certs"
+  if [[ -n "$up_suffix" && -s "${app_certs}/fullchain-hermes.pem" && -s "${app_certs}/privkey-hermes.pem" ]]; then
+    cert="/app/certs/fullchain-hermes.pem"
+    key="/app/certs/privkey-hermes.pem"
+  fi
   cat <<EOF
 
     # Hermes profile vhost @ ${s_name}:${listen_port}
@@ -57,8 +66,8 @@ render_hermes_server() {
         listen ${listen_port} ssl;
         http2 on;
         server_name ${s_name};
-        ssl_certificate /app/certs/fullchain.pem;
-        ssl_certificate_key /app/certs/privkey.pem;
+        ssl_certificate ${cert};
+        ssl_certificate_key ${key};
         include /etc/nginx/inc/security-headers.inc;
 
         location @request_error {
@@ -177,7 +186,7 @@ EOF
 # TLS sidecar for Hermes Agent — public surface:
 #   Webhooks: POST /webhooks/<route> (HMAC via Hermes WEBHOOK_SECRET)
 #   Telegram: POST /telegram (TELEGRAM_WEBHOOK_SECRET) via infra 80→10443
-#   A2A: / .well-known /api/login* (Passport peer login + JSON-RPC) on :7443
+#   A2A: / .well-known /api/login* (Passport peer login + JSON-RPC) on :8443
 #   IdentyClaw: /hooks/wake /hooks/agent (RODiT-signed)
 # nginx terminates TLS and reverse-proxies webhook paths only.
 # Operator API stays on host HERMES_API_PORT (default 11642 → container API_SERVER_PORT).
