@@ -273,6 +273,11 @@ start_identyclaw_auth_container() {
   if [[ -n "${IDENTYCLAW_JWT_AUDIENCE:-}" ]]; then
     args+=(-e "IDENTYCLAW_JWT_AUDIENCE=${IDENTYCLAW_JWT_AUDIENCE}")
   fi
+  # Prefer explicit token; otherwise the sidecar loads/creates
+  # $IDENTYCLAW_HOME/secrets/identyclaw/sidecar-token (0600).
+  if [[ -n "${IDENTYCLAW_SIDECAR_TOKEN:-}" ]]; then
+    args+=(-e "IDENTYCLAW_SIDECAR_TOKEN=${IDENTYCLAW_SIDECAR_TOKEN}")
+  fi
   # Reuse the Hermes image (ships Node); override entrypoint to the auth sidecar.
   args+=(--entrypoint node "$HERMES_IMAGE" /opt/idcp/bin/sidecar.mjs --port "$port")
   podman "${args[@]}"
