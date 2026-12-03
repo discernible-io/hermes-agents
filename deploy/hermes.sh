@@ -235,6 +235,27 @@ stop_camofox_container() {
 
 # Auth sidecar shares the gateway network namespace (localhost-only bind). Sidecar
 # intentionally refuses non-loopback hosts — do not use host.containers.internal.
+# Load secrets/identyclaw/sidecar-token into IDENTYCLAW_SIDECAR_TOKEN when unset.
+ensure_identyclaw_sidecar_token() {
+  local app token_file token
+  [[ -n "${IDENTYCLAW_SIDECAR_TOKEN:-}" ]] && return 0
+  app="$(hermes_app_dir)"
+  token_file="${app}/secrets/identyclaw/sidecar-token"
+  if [[ -r "$token_file" ]]; then
+    token="$(tr -d '[:space:]' <"$token_file" 2>/dev/null || true)"
+  elif command -v podman >/dev/null 2>&1 && podman unshare test -r "$token_file" 2>/dev/null; then
+    token="$(podman unshare tr -d '[:space:]' <"$token_file" 2>/dev/null || true)"
+  else
+    token=""
+  fi
+  [[ -n "$token" ]] || return 0
+  export IDENTYCLAW_SIDECAR_TOKEN="$token"
+  upsert_env_local_kv "$(hermes_env_file)" IDENTYCLAW_SIDECAR_TOKEN "$token" || true
+  if [[ -e "$(hermes_gateway_env_file)" ]] || podman unshare test -e "$(hermes_gateway_env_file)" 2>/dev/null; then
+    upsert_env_local_kv "$(hermes_gateway_env_file)" IDENTYCLAW_SIDECAR_TOKEN "$token" || true
+  fi
+}
+
 start_identyclaw_auth_container() {
   identyclaw_peer_enabled || return 0
   local app z name port cred args=()
@@ -243,6 +264,7 @@ start_identyclaw_auth_container() {
   name="$(identyclaw_auth_container)"
   port="${IDENTYCLAW_AUTH_PORT:-9910}"
   cred="${NEAR_CREDENTIALS_FILE_PATH:-}"
+  ensure_identyclaw_sidecar_token || true
 
   podman rm -f "$name" 2>/dev/null || true
 
@@ -326,6 +348,22 @@ hermes_gateway_run_args() {
     -e "PATH=${app}/bin:/opt/data/bin:/opt/hermes/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
   )
 
+  # Named profiles (homes/<id>) only mount their own tree. Hermes Nous OAuth
+  # still resolves the shared store to <fleet>/shared via get_default_hermes_root()
+  # (and homes/<id>/shared often symlinks there). Without this bind, Trimegisto
+  # hits PermissionError on /…/hermes-agents-app/shared and every turn fails.
+  if [[ "$app" != "$(hermes_fleet_dir)" ]]; then
+    local fleet_shared
+    fleet_shared="$(hermes_fleet_dir)/shared"
+    if [[ -w "$(hermes_fleet_dir)" ]]; then
+      mkdir -p "$fleet_shared"
+    elif command -v podman >/dev/null 2>&1; then
+      podman unshare mkdir -p "$fleet_shared" 2>/dev/null || true
+    fi
+    _out+=(-v "${fleet_shared}:${fleet_shared}:rw${z}")
+    _out+=(-e "HERMES_SHARED_AUTH_DIR=${fleet_shared}")
+  fi
+
   # Passport peer stack: auth sidecar shares the gateway netns (127.0.0.1).
   if identyclaw_peer_enabled; then
     _out+=(-e "IDENTYCLAW_AUTH_HOST=${IDENTYCLAW_AUTH_HOST:-127.0.0.1}")
@@ -339,8 +377,17 @@ hermes_gateway_run_args() {
     if [[ -n "${IDENTYCLAW_JWT_AUDIENCE:-}" ]]; then
       _out+=(-e "IDENTYCLAW_JWT_AUDIENCE=${IDENTYCLAW_JWT_AUDIENCE}")
     fi
+    if [[ -n "${IDENTYCLAW_SIDECAR_TOKEN:-}" ]]; then
+      _out+=(-e "IDENTYCLAW_SIDECAR_TOKEN=${IDENTYCLAW_SIDECAR_TOKEN}")
+    fi
     if [[ -n "${A2A_PUBLIC_URL:-}" ]]; then
       _out+=(-e "A2A_PUBLIC_URL=${A2A_PUBLIC_URL}")
+    fi
+    if [[ -n "${A2A_TRUSTED_PEERS:-}" ]]; then
+      _out+=(-e "A2A_TRUSTED_PEERS=${A2A_TRUSTED_PEERS}")
+    fi
+    if [[ -n "${A2A_ALLOW_ALL_USERS:-}" ]]; then
+      _out+=(-e "A2A_ALLOW_ALL_USERS=${A2A_ALLOW_ALL_USERS}")
     fi
   fi
 
@@ -584,6 +631,13 @@ cmd_start_one() {
   # so AGENT_B_*/homes/<id> overrides win for non-default profiles.
   if [[ -n "${HERMES_PROFILE:-}" ]]; then
     select_profile "$HERMES_PROFILE"
+    # select_profile → load_fleet_env_only re-imports fleet NEAR/JWT; restore the
+    # profile env.local identity so -e NEAR_CREDENTIALS / JWT_AUDIENCE stay correct.
+    local _prof_env
+    _prof_env="$(hermes_env_file)"
+    if [[ "$_prof_env" != "$(hermes_fleet_dir)/env.local" ]]; then
+      _hermes_source_env_file "$_prof_env" || true
+    fi
   fi
 
   # Rootless Podman: linger so pods survive SSH/Cursor logout (SKIP_LINGER=1 to skip).
@@ -595,6 +649,7 @@ cmd_start_one() {
 
   # Host-owned writes before prepare_app_for_container (which chowns to hermes 10000).
   # Sync secrets into .env for --env-file; never inject them as -e KEY=value.
+  ensure_identyclaw_sidecar_token || true
   sync_gateway_env_file || true
   ensure_camofox_gateway_env || true
 
@@ -792,11 +847,12 @@ marker = "# idcp-docker-volumes (managed by hermes.sh idcp-install)"
 if marker in text:
     print("config.yaml already has idcp docker_volumes marker")
 else:
+    # Comment every volume line — bare "- ..." after a mapping breaks YAML parse.
     block = "\n".join([
         "",
         marker,
         "# Ensure terminal.docker_volumes includes:",
-        *vols,
+        *[("# " + v.lstrip()) for v in vols],
         "",
     ])
     cfg.write_text(text.rstrip() + "\n" + block)

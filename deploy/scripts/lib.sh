@@ -20,12 +20,22 @@ hermes_app_dir() {
   hermes_fleet_dir
 }
 
+# True when path exists — works even if the app tree is UID-10000 / 0700.
+_hermes_path_exists() {
+  local p="$1"
+  [[ -e "$p" ]] && return 0
+  command -v podman >/dev/null 2>&1 && podman unshare test -e "$p" 2>/dev/null
+}
+
 hermes_env_file() {
   # Prefer profile-local env.local; fall back to fleet.
+  # Use unshare existence checks: after prepare_app_for_container the host
+  # often cannot -f a 0700 profile home, which used to mis-target upserts at
+  # the fleet env.local (wrong AUTH_PORT / NEAR path for Lemuel).
   local home fleet
   home="$(hermes_app_dir)"
   fleet="$(hermes_fleet_dir)"
-  if [[ -f "${home}/env.local" ]]; then
+  if _hermes_path_exists "${home}/env.local"; then
     echo "${home}/env.local"
   else
     echo "${fleet}/env.local"
@@ -160,24 +170,59 @@ require_setup_prereqs() {
   return 0
 }
 
+# Source an env file that may be host-unreadable (UID 10000 / 0700).
+_hermes_source_env_file() {
+  local path="$1" tmp
+  [[ -n "$path" ]] || return 1
+  if [[ -r "$path" ]]; then
+    set -a
+    # shellcheck disable=SC1090
+    source "$path"
+    set +a
+    return 0
+  fi
+  if command -v podman >/dev/null 2>&1 && podman unshare test -r "$path" 2>/dev/null; then
+    tmp="$(mktemp)"
+    if podman unshare cat "$path" >"$tmp" 2>/dev/null; then
+      set -a
+      # shellcheck disable=SC1090
+      source "$tmp"
+      set +a
+      rm -f "$tmp"
+      return 0
+    fi
+    rm -f "$tmp"
+  fi
+  return 1
+}
+
 load_env() {
   local f fleet_env
   # Fleet knobs first (PROFILE_IDS, AGENT_* ports), then profile/legacy env.local.
   fleet_env="$(hermes_fleet_dir)/env.local"
-  if [[ -r "$fleet_env" ]]; then
-    set -a
-    # shellcheck disable=SC1090
-    source "$fleet_env"
-    set +a
-  fi
+  _hermes_source_env_file "$fleet_env" || true
   f="$(hermes_env_file)"
-  if [[ -r "$f" && "$f" != "$fleet_env" ]]; then
-    set -a
-    # shellcheck disable=SC1090
-    source "$f"
-    set +a
+  if [[ "$f" != "$fleet_env" ]]; then
+    # Profile env must win over fleet NEAR/JWT/ports. When default has already
+    # chowned its tree, named-profile homes may still be host-unreadable after
+    # their own prepare — always prefer unshare-cat over skipping.
+    if ! _hermes_source_env_file "$f"; then
+      if container_is_running "${HERMES_CONTAINER:-hermes}" 2>/dev/null; then
+        local tmp
+        tmp="$(mktemp)"
+        if podman exec "${HERMES_CONTAINER:-hermes}" \
+          sh -c 'test -r /opt/data/env.local && cat /opt/data/env.local' \
+          >"$tmp" 2>/dev/null; then
+          set -a
+          # shellcheck disable=SC1090
+          source "$tmp"
+          set +a
+        fi
+        rm -f "$tmp"
+      fi
+    fi
   elif [[ ! -r "$fleet_env" ]] && container_is_running "${HERMES_CONTAINER:-hermes}" 2>/dev/null; then
-    # App dir owned by container UID — pull env.local via podman.
+    # Single-home / fleet-as-home: pull env.local via the running gateway.
     local tmp
     tmp="$(mktemp)"
     if podman exec "${HERMES_CONTAINER:-hermes}" \

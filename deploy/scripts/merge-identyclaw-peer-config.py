@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Merge IdentyClaw peer plugin enablement into Hermes config.yaml.
 
+Path A (2026-12): identyclaw-a2a runs beside bundled platforms/a2a — no
+tools.override, do not disable platforms/a2a for Passport.
+
 Never append a second top-level plugins:/platforms: block — YAML last-wins
 would wipe Telegram/webhook settings.
 """
@@ -70,48 +73,63 @@ def main() -> int:
     for name in ("identyclaw-auth", "identyclaw-a2a", "identyclaw-webhooks"):
         if name not in enabled:
             enabled.append(name)
+
     disabled = plugins.setdefault("disabled", [])
     if not isinstance(disabled, list):
         disabled = []
         plugins["disabled"] = disabled
-    if "platforms/a2a" not in disabled:
-        disabled.append("platforms/a2a")
+    # Path A: keep bundled platforms/a2a; strip accidental non-plugin junk
+    # (e.g. docker_volumes paths previously leaked into disabled).
+    cleaned = []
+    for item in disabled:
+        s = str(item).strip()
+        if not s or s.startswith("/") or ":" in s:
+            continue
+        if s in {"platforms/a2a", "a2a-platform"}:
+            continue
+        if s not in cleaned:
+            cleaned.append(s)
+    plugins["disabled"] = cleaned
 
     entries = plugins.setdefault("entries", {})
     if not isinstance(entries, dict):
         entries = {}
         plugins["entries"] = entries
-    # Prefer unique plugin id; keep a2a-platform entry only if already present for migration.
     entries.pop("a2a-platform", None)
-    for plug_id, allow_override in (
-        ("identyclaw-auth", False),
-        ("identyclaw-a2a", True),
-        ("identyclaw-webhooks", False),
-    ):
+    for plug_id in ("identyclaw-auth", "identyclaw-a2a", "identyclaw-webhooks"):
         entry = entries.setdefault(plug_id, {})
         if not isinstance(entry, dict):
             entry = {}
             entries[plug_id] = entry
         entry["enabled"] = True
-        if allow_override:
-            entry["allow_tool_override"] = True
-            caps = entry.setdefault("granted_capabilities", [])
-            if not isinstance(caps, list):
-                caps = []
+        # Path A: no tools.override — platform beside core a2a.
+        entry.pop("allow_tool_override", None)
+        caps = entry.get("granted_capabilities")
+        if isinstance(caps, list):
+            caps = [c for c in caps if c != "tools.override"]
+            if caps:
                 entry["granted_capabilities"] = caps
-            if "tools.override" not in caps:
-                caps.append("tools.override")
+            else:
+                entry.pop("granted_capabilities", None)
+        else:
+            entry.pop("granted_capabilities", None)
 
     platforms = data.setdefault("platforms", {})
     if not isinstance(platforms, dict):
         platforms = {}
         data["platforms"] = platforms
-    # Bundled A2A stays off; overlay owns inbound via identyclaw-a2a.
+    # Bundled platforms/a2a plugin stays enabled for stock a2a_* tools, but its
+    # inbound listener must yield A2A_PORT to platform identyclaw_a2a (nginx /a2a).
     a2a_plat = platforms.setdefault("a2a", {})
     if not isinstance(a2a_plat, dict):
         a2a_plat = {}
         platforms["a2a"] = a2a_plat
-    a2a_plat["enabled"] = True
+    a2a_plat["enabled"] = False
+    ic_plat = platforms.setdefault("identyclaw_a2a", {})
+    if not isinstance(ic_plat, dict):
+        ic_plat = {}
+        platforms["identyclaw_a2a"] = ic_plat
+    ic_plat["enabled"] = True
     ih = platforms.setdefault("identyclaw_hooks", {})
     if not isinstance(ih, dict):
         ih = {}
@@ -124,7 +142,7 @@ def main() -> int:
     if not out.endswith("\n"):
         out += "\n"
     cfg.write_text(out)
-    print(f"Merged identyclaw-peer plugin enablement into {cfg}")
+    print(f"Merged identyclaw-peer Path A plugin enablement into {cfg}")
     return 0
 
 

@@ -330,12 +330,18 @@ select_profile() {
     export HERMES_CAMOFOX=0
   fi
 
-  # Source profile-local env.local if present (non-secrets).
-  if [[ -r "${home}/env.local" ]]; then
-    set -a
-    # shellcheck disable=SC1090
-    source "${home}/env.local"
-    set +a
+  # Source profile-local env.local if present (Passport NEAR/JWT + ports).
+  # Must work after prepare_app_for_container (UID 10000 / 0700) — plain -r
+  # fails on the host and would leave fleet Lemuel NEAR/JWT in the environment.
+  if [[ "$id" != "default" ]] || [[ "${home}/env.local" != "$(hermes_fleet_dir)/env.local" ]]; then
+    if declare -F _hermes_source_env_file >/dev/null 2>&1; then
+      _hermes_source_env_file "${home}/env.local" || true
+    elif [[ -r "${home}/env.local" ]]; then
+      set -a
+      # shellcheck disable=SC1090
+      source "${home}/env.local"
+      set +a
+    fi
   fi
 
   # Joe/Daniel stay on OpenClaw :8443 — never proxy them through Hermes nginx.
