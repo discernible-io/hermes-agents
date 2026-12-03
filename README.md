@@ -48,13 +48,13 @@ plugins ([Plugins guide](https://hermes-agent.nousresearch.com/docs/user-guide/f
 ```bash
 hermes identyclaw sidecar start
 hermes plugins install discernible-io/hermes-identyclaw-a2a --enable
-hermes plugins disable platforms/a2a                          # if bundled A2A still enabled
 hermes plugins install discernible-io/hermes-identyclaw-webhook --enable
 ```
 
-`identyclaw-a2a` replaces bundled A2A tools — grant `tools.override` when Hermes
-prompts (or set `plugins.entries.identyclaw-a2a.allow_tool_override: true` /
-`granted_capabilities: [tools.override]` in `$HERMES_HOME/config.yaml`).
+`identyclaw-a2a` registers platform `identyclaw_a2a` and `identyclaw_a2a_*` tools
+**beside** bundled `platforms/a2a` (no `tools.override`). Configure peers under
+`a2a_agents` and set `A2A_TRUSTED_PEERS` (fail-closed unless
+`A2A_ALLOW_ALL_USERS=true`).
 
 Verify and manage with the same Nous CLI:
 
