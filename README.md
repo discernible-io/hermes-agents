@@ -53,8 +53,9 @@ hermes plugins install discernible-io/hermes-identyclaw-webhook --enable
 
 `identyclaw-a2a` registers platform `identyclaw_a2a` and `identyclaw_a2a_*` tools
 **beside** bundled `platforms/a2a` (no `tools.override`). Configure peers under
-`a2a_agents` and set `A2A_TRUSTED_PEERS` (fail-closed unless
-`A2A_ALLOW_ALL_USERS=true`).
+`a2a_agents`. Ingress is **authn-open** (any valid Passport JWT may converse);
+elevated methods use `A2A_PEER_TIERS` (`A2A_TRUSTED_PEERS` is a deprecated alias
+for the trusted tier).
 
 Verify and manage with the same Nous CLI:
 
