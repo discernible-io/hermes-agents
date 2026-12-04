@@ -112,15 +112,16 @@ Host publish: Telegram webhook on **8443** (Telegram Bot API only accepts inboun
 | Host port | Maps to | Use |
 |-----------|---------|-----|
 | `8443` | container `8443` (standalone) or nginx TLS (pod) | Telegram webhook (`/telegram`) |
-| `11642` | container `8642` | Operator API |
+| `11642` | container `8642` | Operator API (optional `HERMES_API_BIND` in `-app` env.local) |
 | `11919` | container `9119` | Dashboard (optional) |
 
 ```bash
-# in hermes-agents-app/env.local (non-secrets)
+# in hermes-agents-app/env.local (non-secrets; host-specific ports/binds live here)
 HERMES_DEPLOY_MODE=pod
 HERMES_PUBLIC_HOST=hermes.example.com
 HERMES_INGRESS_PORT=8443
 HERMES_API_PORT=11642
+# HERMES_API_BIND=127.0.0.1
 
 # in hermes-agents-app/.env (secrets — --env-file)
 WEBHOOK_SECRET=$(openssl rand -hex 32)
@@ -250,7 +251,7 @@ When mailboxes already live under `../infra-app/mail` (`smtp.env` + `smtp-passwo
 
 ```bash
 # in hermes-agents-app/env.local — default profile only
-HERMES_MAIL_IMPORT_DIR=/home/dedalo43/infra-app/mail
+HERMES_MAIL_IMPORT_DIR=../infra-app/mail
 # optional: HERMES_MAIL_DEFAULT=founder
 # Do NOT set AGENT_C_MAIL_IMPORT_DIR / AGENT_B_MAIL_IMPORT_DIR unless that
 # agent should also own those role inboxes.

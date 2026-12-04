@@ -4,13 +4,13 @@
 #
 # Env (from env.local via caller / select_profile):
 #   HERMES_PUBLIC_HOST   required (primary server_name — Lemuel)
-#   HERMES_INGRESS_PORT  default 8443 (this host: 10443)
+#   HERMES_INGRESS_PORT  default 8443 (override in -app env.local)
 #   WEBHOOK_PORT         Hermes HMAC webhook adapter (default 8644)
 #   TELEGRAM_WEBHOOK_PORT  Telegram adapter listen (default 8643 in pod mode)
 #   A2A_PORT             A2A JSON-RPC + /api/login* (default 9900)
 #   IDENTYCLAW_HOOKS_PORT  RODiT /hooks/* (default 9911)
 #
-# Shared Hermes ingress (AGENT_B on same :10443 / public :8443 via SNI):
+# Shared Hermes ingress (AGENT_B on same ingress via SNI):
 #   AGENT_B_PUBLIC_HOST + AGENT_B_{TELEGRAM_WEBHOOK,WEBHOOK,A2A,HOOKS}_PORT
 #   → upstreams hermes_*_olivia + second vhost (optional fullchain-hermes.pem).
 set -euo pipefail
@@ -185,8 +185,8 @@ EOF
   cat <<EOF
 # TLS sidecar for Hermes Agent — public surface:
 #   Webhooks: POST /webhooks/<route> (HMAC via Hermes WEBHOOK_SECRET)
-#   Telegram: POST /telegram (TELEGRAM_WEBHOOK_SECRET) via infra 80→10443
-#   A2A: / .well-known /api/login* (Passport peer login + JSON-RPC) on :8443
+#   Telegram: POST /telegram (TELEGRAM_WEBHOOK_SECRET) on HERMES_INGRESS_PORT
+#   A2A: / .well-known /api/login* (Passport peer login + JSON-RPC) on ingress
 #   IdentyClaw: /hooks/wake /hooks/agent (RODiT-signed)
 # nginx terminates TLS and reverse-proxies webhook paths only.
 # Operator API stays on host HERMES_API_PORT (default 11642 → container API_SERVER_PORT).

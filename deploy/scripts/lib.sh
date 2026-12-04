@@ -239,7 +239,7 @@ load_env() {
   HERMES_CONTAINER="${HERMES_CONTAINER:-hermes}"
   # Operator API stays on 11642. Host Telegram/webhook publish defaults to 8443 —
   # Bot API only accepts inbound webhooks on 443, 80, 88, or 8443.
-  # Override via env.local when 8443 is taken (this host: 10443, infra-app 80→10443).
+  # Host-specific publish ports / binds belong in the sibling -app env.local.
   # Container-internal Hermes ports stay 8642 / 8644 / 9119.
   HERMES_API_PORT="${HERMES_API_PORT:-11642}"
   HERMES_TELEGRAM_PORT="${HERMES_TELEGRAM_PORT:-8443}"
@@ -250,6 +250,19 @@ load_env() {
   HERMES_NGINX_IMAGE="${HERMES_NGINX_IMAGE:-localhost/hermes-nginx:local}"
   HERMES_INGRESS_PORT="${HERMES_INGRESS_PORT:-8443}"
   WEBHOOK_PORT="${WEBHOOK_PORT:-8644}"
+}
+
+# Host publish spec for operator API (value for podman -p).
+# Optional HERMES_API_BIND from -app env.local (e.g. 127.0.0.1); unset = all interfaces.
+hermes_api_publish_spec() {
+  local host_port="${1:?host API port}"
+  local container_port="${2:?container API port}"
+  local bind="${HERMES_API_BIND:-}"
+  if [[ -z "$bind" || "$bind" == "0.0.0.0" || "$bind" == "*" ]]; then
+    printf '%s:%s' "$host_port" "$container_port"
+  else
+    printf '%s:%s:%s' "$bind" "$host_port" "$container_port"
+  fi
 }
 
 # Rootless Podman: hermes runs as container UID 10000 → host subuid.
@@ -578,7 +591,7 @@ ensure_sandbox_volumes() {
     -e "PATH=${app}/bin:/opt/data/bin:/opt/hermes/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
     -e "HERMES_APP_HOST=${app}" \
     -e "HERMES_IDCP_HOST=${idcp_host}" \
-    -e "MIGADU_SMTP_IPV4=${MIGADU_SMTP_IPV4:-141.94.97.118}" \
+    -e "MIGADU_SMTP_IPV4=${MIGADU_SMTP_IPV4:-}" \
     "$name" \
     /opt/hermes/.venv/bin/python3 - <<'PY' || echo "Warning: could not set terminal.docker_volumes" >&2
 import json, os, pathlib, re
@@ -686,52 +699,53 @@ if in_term and not wrote_env:
 
 cfg_path.write_text("".join(out))
 
-# Pin Migadu SMTP to IPv4 (IPv6 resets on this host).
-# Default is a current smtp.migadu.com A record — mta1 37.59.57.117 times out from this host.
-smtp_ip = os.environ.get("MIGADU_SMTP_IPV4", "141.94.97.118").strip() or "141.94.97.118"
-add_host = f"--add-host=smtp.migadu.com:{smtp_ip}"
-text = cfg_path.read_text()
-lines = text.splitlines(keepends=True)
-out = []
-i = 0
-in_term = False
-wrote_extra = False
-while i < len(lines):
-    line = lines[i]
-    if re.match(r"^terminal:\s*$", line):
-        in_term = True
-        out.append(line)
-        i += 1
-        continue
-    if in_term and re.match(r"^[^\s#]", line):
-        if not wrote_extra:
+# Optional Migadu SMTP IPv4 pin from -app env.local (MIGADU_SMTP_IPV4).
+# No machine-specific default in the repo — leave unset to use DNS.
+smtp_ip = (os.environ.get("MIGADU_SMTP_IPV4") or "").strip()
+add_host = f"--add-host=smtp.migadu.com:{smtp_ip}" if smtp_ip else ""
+if add_host:
+    text = cfg_path.read_text()
+    lines = text.splitlines(keepends=True)
+    out = []
+    i = 0
+    in_term = False
+    wrote_extra = False
+    while i < len(lines):
+        line = lines[i]
+        if re.match(r"^terminal:\s*$", line):
+            in_term = True
+            out.append(line)
+            i += 1
+            continue
+        if in_term and re.match(r"^[^\s#]", line):
+            if not wrote_extra:
+                out.append("  docker_extra_args:\n")
+                out.append(f'    - "{add_host}"\n')
+                wrote_extra = True
+            in_term = False
+            out.append(line)
+            i += 1
+            continue
+        if in_term and re.match(r"^  docker_extra_args:\s*$", line):
             out.append("  docker_extra_args:\n")
             out.append(f'    - "{add_host}"\n')
+            i += 1
+            while i < len(lines) and re.match(r"^    - |^  - ", lines[i]):
+                i += 1
             wrote_extra = True
-        in_term = False
+            continue
         out.append(line)
         i += 1
-        continue
-    if in_term and re.match(r"^  docker_extra_args:\s*$", line):
+    if in_term and not wrote_extra:
         out.append("  docker_extra_args:\n")
         out.append(f'    - "{add_host}"\n')
-        i += 1
-        while i < len(lines) and re.match(r"^    - |^  - ", lines[i]):
-            i += 1
-        wrote_extra = True
-        continue
-    out.append(line)
-    i += 1
-if in_term and not wrote_extra:
-    out.append("  docker_extra_args:\n")
-    out.append(f'    - "{add_host}"\n')
 
-cfg_path.write_text("".join(out))
+    cfg_path.write_text("".join(out))
 
 # ExtraHosts / volume mounts are immutable for a container's lifetime. Drop
-# hermes sandboxes whose smtp.migadu.com pin disagrees with MIGADU_SMTP_IPV4, or
-# that lack the writable identyclaw JWT mount / IDENTYCLAW_HOME=/opt/data, so the
-# next terminal call recreates them.
+# hermes sandboxes whose smtp.migadu.com pin disagrees with MIGADU_SMTP_IPV4 (when
+# set), or that lack the writable identyclaw JWT mount / IDENTYCLAW_HOME=/opt/data,
+# so the next terminal call recreates them.
 import subprocess
 removed = []
 needles = (
@@ -751,7 +765,7 @@ try:
             capture_output=True, text=True, timeout=10, check=False,
         )
         blob = insp.stdout.strip()
-        stale_smtp = "smtp.migadu.com" in blob and smtp_ip not in blob
+        stale_smtp = bool(smtp_ip) and "smtp.migadu.com" in blob and smtp_ip not in blob
         stale_idcp = any(n not in blob for n in needles)
         if stale_smtp or stale_idcp:
             subprocess.run(
@@ -927,7 +941,7 @@ require_pod_webhook_env() {
 
 # nginx owns HERMES_INGRESS_PORT (TLS). The Telegram adapter must listen on a
 # different pod-local port (8643) so nginx can proxy to it — even when ingress
-# is not 8443 (e.g. Lemuel :10443), otherwise render defaults to :8443 and
+# is overridden in -app env.local, otherwise render defaults to :8443 and
 # loops into the TLS listener.
 ensure_pod_internal_listen_ports() {
   hermes_is_pod_mode || return 0

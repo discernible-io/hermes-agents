@@ -427,7 +427,7 @@ cmd_start_standalone() {
     podman rm -f "$HERMES_CONTAINER" 2>/dev/null || true
   fi
   hermes_gateway_run_args args
-  args+=(-p "${HERMES_API_PORT}:${API_SERVER_PORT:-8642}")
+  args+=(-p "$(hermes_api_publish_spec "${HERMES_API_PORT}" "${API_SERVER_PORT:-8642}")")
   # Telegram Bot API inbound webhooks: 443, 80, 88, or 8443 only.
   args+=(-p "${HERMES_TELEGRAM_PORT}:${TELEGRAM_WEBHOOK_PORT:-8443}")
   if [[ -n "${HERMES_DASHBOARD_PORT:-}" ]]; then
@@ -536,7 +536,7 @@ cmd_start_pod() {
     # host:7443 → container HERMES_INGRESS_PORT). Same nginx TLS listener.
     local pod_ports=(
       -p "${HERMES_INGRESS_PORT}:${HERMES_INGRESS_PORT}"
-      -p "${HERMES_API_PORT}:${api_listen}"
+      -p "$(hermes_api_publish_spec "${HERMES_API_PORT}" "${api_listen}")"
     )
     local extras extra_port
     extras="${HERMES_EXTRA_INGRESS_PORTS:-}"
@@ -557,8 +557,8 @@ cmd_start_pod() {
       olivia_api_host="${AGENT_B_API_PORT:-}"
       olivia_api_listen="${AGENT_B_API_SERVER_PORT:-8742}"
       if [[ -n "$olivia_api_host" && "$olivia_api_host" != "${HERMES_API_PORT}" ]]; then
-        pod_ports+=(-p "${olivia_api_host}:${olivia_api_listen}")
-        echo "Olivia API publish: host :${olivia_api_host} → gateway :${olivia_api_listen}"
+        pod_ports+=(-p "$(hermes_api_publish_spec "$olivia_api_host" "$olivia_api_listen")")
+        echo "Olivia API publish: $(hermes_api_publish_spec "$olivia_api_host" "$olivia_api_listen")"
       fi
     fi
 

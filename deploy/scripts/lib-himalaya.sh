@@ -478,7 +478,7 @@ himalaya_test() {
   local accounts_csv="" z
   app="$(hermes_app_dir)"
   name="${HERMES_CONTAINER:-hermes}"
-  smtp_ip="${MIGADU_SMTP_IPV4:-141.94.97.118}"
+  smtp_ip="${MIGADU_SMTP_IPV4:-}"
 
   if ! app_shell "test -x \"\$HERMES_HOME/bin/himalaya\""; then
     echo "himalaya binary missing — run: ./hermes.sh himalaya-install" >&2
@@ -513,7 +513,11 @@ himalaya_test() {
   done
   accounts_csv="${accounts_csv%,}"
 
-  echo "Testing Himalaya IMAP + SMTP (pin ${smtp_ip}) for ${#lines[@]} account(s) ..."
+  if [[ -n "$smtp_ip" ]]; then
+    echo "Testing Himalaya IMAP + SMTP (pin ${smtp_ip}) for ${#lines[@]} account(s) ..."
+  else
+    echo "Testing Himalaya IMAP + SMTP (DNS smtp.migadu.com) for ${#lines[@]} account(s) ..."
+  fi
 
   if container_is_running "$name"; then
     podman exec -i -u hermes \
@@ -540,7 +544,7 @@ for acct in "$@"; do
 done
 python3 - <<'PY'
 import os, socket, sys
-ip = os.environ.get("MIGADU_SMTP_IPV4") or "141.94.97.118"
+ip = (os.environ.get("MIGADU_SMTP_IPV4") or "").strip() or "smtp.migadu.com"
 try:
     socket.create_connection((ip, 587), timeout=8).close()
 except OSError as exc:
@@ -548,8 +552,8 @@ except OSError as exc:
     sys.exit(1)
 print(f"SMTP {ip}:587 reachable")
 PY
-smtp_ip="${MIGADU_SMTP_IPV4:-141.94.97.118}"
-if command -v docker >/dev/null 2>&1; then
+smtp_ip="${MIGADU_SMTP_IPV4:-}"
+if [ -n "$smtp_ip" ] && command -v docker >/dev/null 2>&1; then
   stale="$(docker ps -aq --filter label=hermes-agent=1 2>/dev/null || true)"
   for cid in $stale; do
     hosts="$(docker inspect -f "{{json .HostConfig.ExtraHosts}}" "$cid" 2>/dev/null || true)"
@@ -570,17 +574,20 @@ EOS
   else
     z="$(selinux_mount_suffix)"
     prepare_app_for_container
-    podman run --rm \
-      --user 10000:10000 \
-      --add-host "smtp.migadu.com:${smtp_ip}" \
-      -v "${app}:${app}:rw${z}" \
-      -v "${app}/bin:/opt/data/bin:ro${z}" \
-      -v "${app}/secrets:/opt/data/secrets:ro${z}" \
-      -e "HERMES_HOME=${app}" \
-      -e "HOME=${app}/sandboxes/docker/default/home" \
-      -e "PATH=/opt/data/bin:/usr/bin:/bin" \
-      -e "HERMES_MAIL_TEST_ACCOUNTS=${accounts_csv}" \
-      --entrypoint sh \
+    local -a run_args=(
+      --rm
+      --user 10000:10000
+      -v "${app}:${app}:rw${z}"
+      -v "${app}/bin:/opt/data/bin:ro${z}"
+      -v "${app}/secrets:/opt/data/secrets:ro${z}"
+      -e "HERMES_HOME=${app}"
+      -e "HOME=${app}/sandboxes/docker/default/home"
+      -e "PATH=/opt/data/bin:/usr/bin:/bin"
+      -e "HERMES_MAIL_TEST_ACCOUNTS=${accounts_csv}"
+      --entrypoint sh
+    )
+    [[ -n "$smtp_ip" ]] && run_args+=(--add-host "smtp.migadu.com:${smtp_ip}")
+    podman run "${run_args[@]}" \
       "${HERMES_IMAGE:-docker.io/nousresearch/hermes-agent:latest}" \
       -c '
 set -e
@@ -597,7 +604,7 @@ for acct in "$@"; do
   himalaya envelope list -a "$acct" --folder INBOX --page-size 5 --output json | head -c 2000
   echo
 done
-python3 -c "import socket; socket.create_connection(('"'${smtp_ip}'"', 587), timeout=8).close(); print(\"SMTP_OK\")"
+python3 -c "import socket; socket.create_connection(('"'${smtp_ip:-smtp.migadu.com}'"', 587), timeout=8).close(); print(\"SMTP_OK\")"
 '
   fi
 }

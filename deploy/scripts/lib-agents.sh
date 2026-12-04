@@ -163,8 +163,7 @@ profile_pod() {
   if [[ "$id" == "default" ]]; then
     echo "${HERMES_DEFAULT_POD:-hermes-agent-pod}"
   else
-    # Olivia joins hermes-agent-pod so OpenClaw keeps :8443 and Hermes
-    # Telegram stays on infra 80→10443 (SNI via shared hermes-nginx).
+    # Olivia can join hermes-agent-pod (JOIN_POD / HERMES_OLIVIA_POD) for shared nginx SNI.
     local join
     join="$(profile_env_value "$id" JOIN_POD "")"
     if [[ -n "$join" ]]; then
