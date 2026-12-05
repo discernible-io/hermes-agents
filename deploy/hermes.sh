@@ -66,9 +66,26 @@ identyclaw_plugin_parent() {
   printf '%s' "$(cd "${HERMES_REPO}/.." && pwd)"
 }
 
+# Prefer the monorepo (discernible-io/hermes-identyclaw packages/*). Standalone
+# hermes-identyclaw-{auth,a2a,webhook} repos are deprecated and only a fallback.
+identyclaw_monorepo_pkg() {
+  local sub="$1"
+  local parent mono
+  parent="$(identyclaw_plugin_parent)"
+  mono="${IDENTYCLAW_MONOREPO_DIR:-${parent}/hermes-identyclaw}"
+  if [[ -d "${mono}/packages/${sub}" ]]; then
+    printf '%s' "${mono}/packages/${sub}"
+    return 0
+  fi
+  return 1
+}
+
 identyclaw_auth_pkg() {
   if [[ -n "${IDENTYCLAW_AUTH_DIR:-}" ]]; then
     printf '%s' "$IDENTYCLAW_AUTH_DIR"
+    return 0
+  fi
+  if identyclaw_monorepo_pkg auth; then
     return 0
   fi
   printf '%s' "$(identyclaw_plugin_parent)/hermes-identyclaw-auth"
@@ -79,12 +96,18 @@ identyclaw_a2a_pkg() {
     printf '%s' "$IDENTYCLAW_A2A_DIR"
     return 0
   fi
+  if identyclaw_monorepo_pkg a2a; then
+    return 0
+  fi
   printf '%s' "$(identyclaw_plugin_parent)/hermes-identyclaw-a2a"
 }
 
 identyclaw_webhooks_pkg() {
   if [[ -n "${IDENTYCLAW_WEBHOOKS_DIR:-}" ]]; then
     printf '%s' "$IDENTYCLAW_WEBHOOKS_DIR"
+    return 0
+  fi
+  if identyclaw_monorepo_pkg webhooks; then
     return 0
   fi
   local parent
