@@ -4,7 +4,7 @@
 # Layout (Hermes upstream):
 #   $(hermes_fleet_dir)/                 # default profile HERMES_HOME (Lemuel)
 #   $(hermes_fleet_dir)/env.local        # fleet deploy knobs (ports, PROFILE_IDS)
-#   $(hermes_fleet_dir)/profiles/<name>/ # named profiles (e.g. olivia)
+#   $(hermes_fleet_dir)/homes/<name>/    # named profiles (e.g. trimegisto)
 #
 # Each running gateway gets its own HERMES_HOME. Passport/NEAR identities differ
 # per profile, so we use per-profile pods (or join an existing pod) with
@@ -45,13 +45,13 @@ configured_profile_ids() {
   fleet="$(hermes_fleet_dir)"
   load_fleet_env_only
   ids="${PROFILE_IDS:-${AGENT_IDS:-}}"
-  # Unquote if someone wrote PROFILE_IDS="default olivia"
+  # Unquote if someone wrote PROFILE_IDS="default trimegisto"
   ids="${ids%\"}"
   ids="${ids#\"}"
   ids="${ids%\'}"
   ids="${ids#\'}"
   if [[ -n "$ids" ]]; then
-    # Map legacy agent-b → olivia, agent-l → default when present in AGENT_IDS.
+    # Map legacy agent-b → trimegisto, agent-l → default when present in AGENT_IDS.
     local out="" mapped
     for id in $ids; do
       mapped="$(hermes_normalize_profile_id "$id")"
@@ -83,25 +83,26 @@ configured_profile_ids() {
 }
 
 # Accept agent-b / agent-c / agent-l aliases from the OpenClaw-era plan.
+# Legacy "olivia" / "olivia-tara" normalize to trimegisto (Hermes Trimegisto).
 hermes_normalize_profile_id() {
   case "$1" in
     agent-l|lemuel|lhsrldbjsnlh) echo "default" ;;
-    agent-b|olivia|olivia-tara|cdcjcfbksfbd) echo "olivia" ;;
+    agent-b|hermes|trimegisto|olivia|olivia-tara|cdcjcfbksfbd|bdshbmlhsdbh) echo "trimegisto" ;;
     agent-c|cornelius) echo "cornelius" ;;
     *) echo "$1" ;;
   esac
 }
 
-# Env prefix for fleet knobs: default → HERMES_ / AGENT_L_; olivia → AGENT_B_; cornelius → AGENT_C_
+# Env prefix for fleet knobs: default → HERMES_ / AGENT_L_; trimegisto → AGENT_B_; cornelius → AGENT_C_
 profile_env_prefix() {
   local id
   id="$(hermes_normalize_profile_id "$1")"
   case "$id" in
     default) echo "AGENT_L" ;;
-    olivia) echo "AGENT_B" ;;
+    trimegisto) echo "AGENT_B" ;;
     cornelius) echo "AGENT_C" ;;
     *)
-      # PROFILE_OLIVIA → already; else uppercase with dashes to underscores
+      # PROFILE_TRIMEGISTO → already; else uppercase with dashes to underscores
       printf 'PROFILE_%s' "$(echo "$id" | tr '[:lower:]-' '[:upper:]_')"
       ;;
   esac
@@ -163,15 +164,15 @@ profile_pod() {
   if [[ "$id" == "default" ]]; then
     echo "${HERMES_DEFAULT_POD:-hermes-agent-pod}"
   else
-    # Olivia can join hermes-agent-pod (JOIN_POD / HERMES_OLIVIA_POD) for shared nginx SNI.
+    # Trimegisto can join hermes-agent-pod (JOIN_POD / HERMES_TRIMEGISTO_POD) for shared nginx SNI.
     local join
     join="$(profile_env_value "$id" JOIN_POD "")"
     if [[ -n "$join" ]]; then
       echo "$join"
       return 0
     fi
-    if [[ "$id" == "olivia" ]]; then
-      echo "${HERMES_OLIVIA_POD:-hermes-agent-pod}"
+    if [[ "$id" == "trimegisto" ]]; then
+      echo "${HERMES_TRIMEGISTO_POD:-${HERMES_OLIVIA_POD:-hermes-agent-pod}}"
       return 0
     fi
     echo "hermes-${id}-pod"
@@ -194,7 +195,7 @@ profile_nginx_container() {
   if [[ "$id" == "default" ]]; then
     echo "${HERMES_DEFAULT_NGINX_CONTAINER:-hermes-nginx}"
   elif profile_shares_fleet_nginx "$id"; then
-    # Shared ingress: fleet nginx owns the TLS listener; no hermes-olivia-nginx.
+    # Shared ingress: fleet nginx owns the TLS listener; no hermes-trimegisto-nginx.
     echo "${HERMES_DEFAULT_NGINX_CONTAINER:-hermes-nginx}"
   else
     echo "hermes-${id}-nginx"
@@ -278,7 +279,7 @@ select_profile() {
   v="$(profile_env_value "$id" SMTP_ENCRYPTION "${HERMES_SMTP_ENCRYPTION:-}")"
   [[ -n "$v" ]] && export HERMES_SMTP_ENCRYPTION="$v"
   # Mail import / multi-account lists are profile-scoped. A fleet
-  # HERMES_MAIL_IMPORT_DIR must NOT leak into olivia/cornelius on start —
+  # HERMES_MAIL_IMPORT_DIR must NOT leak into trimegisto/cornelius on start —
   # only default sees bare HERMES_MAIL_* via profile_env_value fallback;
   # other profiles need AGENT_C_MAIL_IMPORT_DIR (etc.) explicitly.
   v="$(profile_env_value "$id" MAIL_IMPORT_DIR "")"
@@ -347,7 +348,7 @@ select_profile() {
   unset OPENCLAW_PROXY_UPSTREAMS || true
 }
 
-# Resolve CLI target: all | default | olivia | agent-b | …
+# Resolve CLI target: all | default | trimegisto | hermes | agent-b | …
 resolve_profile_targets() {
   local arg="${1:-}"
   if [[ -z "$arg" || "$arg" == "all" ]]; then
@@ -528,7 +529,7 @@ profile_camofox_novnc_port() {
   fi
   case "$id" in
     default) echo "${HERMES_CAMOFOX_NOVNC_PORT:-6080}" ;;
-    olivia) echo 6081 ;;
+    trimegisto) echo 6081 ;;
     cornelius) echo 6082 ;;
     *)
       # Stable-ish fallback in 6083–6182 from name hash.
@@ -551,7 +552,7 @@ profile_camofox_api_port() {
   fi
   case "$id" in
     default) echo 9377 ;;
-    olivia) echo 9378 ;;
+    trimegisto) echo 9378 ;;
     cornelius) echo 9379 ;;
     *)
       printf '%s' "$(awk -v s="$id" 'BEGIN{
@@ -573,7 +574,7 @@ profile_camofox_vnc_port() {
   fi
   case "$id" in
     default) echo 5900 ;;
-    olivia) echo 5901 ;;
+    trimegisto) echo 5901 ;;
     cornelius) echo 5902 ;;
     *)
       printf '%s' "$(awk -v s="$id" 'BEGIN{

@@ -134,10 +134,12 @@ Practitioners who only want Passport on stock Hermes can copy `idcp/` + the skil
 - [x] Publishable packages under `packages/` (auth sidecar + A2A overlay + `/hooks/*`).
 - [x] Opt-in `./hermes.sh identyclaw-peer-install` (does not change stock HMAC webhooks).
 - [ ] Align Himalaya and IdentyClaw install UX (same prompts: skill path, bin shim, volumes, “recreate gateway”).
-- [x] This repo is the Podman + install.sh umbrella. Plugins live in sibling repos (`hermes-identyclaw-*`).
-- [x] Publishable packages extracted to sibling dirs (auth / a2a / webhooks).
-- [x] Push sibling repos to GitHub (`hermes-identyclaw-auth`, `-a2a`, `-webhook`).
-- [ ] Optional: Nous plugin-catalog entries once SHA-pinned.
+- [x] This repo is the Podman + install.sh umbrella. Plugins live in `hermes-identyclaw` monorepo.
+- [x] Publishable packages: `packages/{auth,presence,a2a,webhooks}` (standalone repos archived).
+- [x] Push monorepo to GitHub (`discernible-io/hermes-identyclaw`).
+- [x] Staging Nous plugin-catalog drafts in `plugin-catalog/` (auth 0.4.7 + presence 0.1.0 @ `3a45ad1`).
+- [ ] Open Nous PRs to merge `plugin-catalog/identyclaw-{auth,presence}.yaml`.
+- [x] Passport vs presence split: peer-install stays auth+a2a+webhooks; face agents use `identyclaw-presence-install`.
 - [ ] If extracting: pin versions, smoke-test enroll + peer A2A with OpenClaw.
 - [x] Draft / file Nous feature request (generic hooks above) → [PR #83805](https://github.com/NousResearch/hermes-agent/pull/83805).
 - [ ] After #83805 merges: drop redundant PATH / `docker_volumes` patches where upstream covers `bin/`.

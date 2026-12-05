@@ -10,9 +10,9 @@
 #   A2A_PORT             A2A JSON-RPC + /api/login* (default 9900)
 #   IDENTYCLAW_HOOKS_PORT  RODiT /hooks/* (default 9911)
 #
-# Shared Hermes ingress (AGENT_B on same ingress via SNI):
+# Shared Hermes ingress (AGENT_B / Trimegisto on same ingress via SNI):
 #   AGENT_B_PUBLIC_HOST + AGENT_B_{TELEGRAM_WEBHOOK,WEBHOOK,A2A,HOOKS}_PORT
-#   → upstreams hermes_*_olivia + second vhost (optional fullchain-hermes.pem).
+#   → upstreams hermes_*_trimegisto + second vhost (optional fullchain-hermes.pem).
 set -euo pipefail
 
 REPO_ROOT="${REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -35,12 +35,12 @@ a2a_port="${A2A_PORT:-9900}"
 hooks_port="${IDENTYCLAW_HOOKS_PORT:-9911}"
 extra_hosts="${HERMES_EXTRA_SERVER_NAMES:-}"
 
-# Olivia shares fleet hermes-nginx when joined to hermes-agent-pod.
-olivia_host="${AGENT_B_PUBLIC_HOST:-}"
-olivia_tg="${AGENT_B_TELEGRAM_WEBHOOK_PORT:-}"
-olivia_wh="${AGENT_B_WEBHOOK_PORT:-}"
-olivia_a2a="${AGENT_B_A2A_PORT:-}"
-olivia_hooks="${AGENT_B_HOOKS_PORT:-}"
+# Hermes Trimegisto shares fleet hermes-nginx when joined to hermes-agent-pod.
+trimegisto_host="${AGENT_B_PUBLIC_HOST:-}"
+trimegisto_tg="${AGENT_B_TELEGRAM_WEBHOOK_PORT:-}"
+trimegisto_wh="${AGENT_B_WEBHOOK_PORT:-}"
+trimegisto_a2a="${AGENT_B_A2A_PORT:-}"
+trimegisto_hooks="${AGENT_B_HOOKS_PORT:-}"
 # Never proxy OpenClaw joe/daniel through Hermes (OpenClaw owns :8443).
 proxies=""
 
@@ -216,15 +216,15 @@ EOF
   for eh in $extra_hosts; do
     eh="${eh//[[:space:]]/}"
     [[ -n "$eh" && "$eh" != "$host" ]] || continue
-    [[ -n "$olivia_host" && "$eh" == "$olivia_host" ]] && continue
+    [[ -n "$trimegisto_host" && "$eh" == "$trimegisto_host" ]] && continue
     render_hermes_server "$eh" "$ingress_port" "$webhook_port" "$telegram_port" "$a2a_port" "$hooks_port"
   done
 
-  # Olivia Tara — shared Hermes ingress (SNI), distinct loopback upstreams
-  if [[ -n "$olivia_host" && -n "$olivia_tg" && -n "$olivia_wh" && -n "$olivia_a2a" && -n "$olivia_hooks" ]]; then
-    if [[ "$olivia_host" != "$host" ]]; then
-      render_upstream_block "_olivia" "$olivia_wh" "$olivia_tg" "$olivia_a2a" "$olivia_hooks"
-      render_hermes_server "$olivia_host" "$ingress_port" "$olivia_wh" "$olivia_tg" "$olivia_a2a" "$olivia_hooks" "_olivia"
+  # Hermes Trimegisto — shared Hermes ingress (SNI), distinct loopback upstreams
+  if [[ -n "$trimegisto_host" && -n "$trimegisto_tg" && -n "$trimegisto_wh" && -n "$trimegisto_a2a" && -n "$trimegisto_hooks" ]]; then
+    if [[ "$trimegisto_host" != "$host" ]]; then
+      render_upstream_block "_trimegisto" "$trimegisto_wh" "$trimegisto_tg" "$trimegisto_a2a" "$trimegisto_hooks"
+      render_hermes_server "$trimegisto_host" "$ingress_port" "$trimegisto_wh" "$trimegisto_tg" "$trimegisto_a2a" "$trimegisto_hooks" "_trimegisto"
     fi
   fi
 
@@ -233,4 +233,4 @@ EOF
 EOF
 } >"$out"
 
-echo "Rendered ${out} (host=${host}, ingress=${ingress_port}, webhook=${webhook_port}, telegram=${telegram_port}, a2a=${a2a_port}, hooks=${hooks_port}, olivia=${olivia_host:-none})"
+echo "Rendered ${out} (host=${host}, ingress=${ingress_port}, webhook=${webhook_port}, telegram=${telegram_port}, a2a=${a2a_port}, hooks=${hooks_port}, trimegisto=${trimegisto_host:-none})"

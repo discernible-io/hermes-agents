@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Migrate OpenClaw agent-b (Olivia Tara) → Hermes profile "olivia".
+# Migrate OpenClaw agent-b → Hermes profile "trimegisto" (Hermes Trimegisto).
+# Legacy CLI name: migrate-olivia (Olivia Tara → this profile).
 # - Uses Hermes-native profiles/ (not OpenClaw agents/agent-*).
 # - Never writes into the default (Lemuel) profile home secrets/.env.
 # - Secrets: create-only / fill-empty.
@@ -13,7 +14,7 @@ source "${HERMES_ROOT}/scripts/lib.sh"
 OPENCLAW_APP="${OPENCLAW_APP_DIR:-$HOME/openclaw-agents-app}"
 OPENCLAW_SRC="${OPENCLAW_AGENT_B:-${OPENCLAW_APP}/agents/agent-b}"
 OPENCLAW_CTR="${OPENCLAW_AGENT_B_CONTAINER:-openclaw-agent-b}"
-PROFILE_ID=olivia
+PROFILE_ID=trimegisto
 DRY_RUN=0
 DO_CUTOVER=0
 
@@ -22,7 +23,7 @@ usage() {
 Usage: migrate-olivia-from-openclaw.sh [--dry-run] [--cutover]
 
   --dry-run   Print actions only
-  --cutover   After seeding, stop OpenClaw agent-b and start Hermes olivia
+  --cutover   After seeding, stop OpenClaw agent-b and start Hermes trimegisto
               in hermes-agent-pod (Hermes :10443 / Telegram 80→10443; OpenClaw keeps :8443)
 EOF
 }
@@ -44,7 +45,7 @@ run() {
   fi
 }
 
-echo "==> Olivia migration (OpenClaw agent-b → Hermes profile olivia)"
+echo "==> Migration (OpenClaw agent-b → Hermes profile trimegisto / Hermes Trimegisto)"
 echo "    OpenClaw source: ${OPENCLAW_SRC} (container ${OPENCLAW_CTR})"
 echo "    Fleet:           $(hermes_fleet_dir)"
 
@@ -76,12 +77,12 @@ if [[ "$DRY_RUN" == "0" ]]; then
     if grep -qE '^AGENT_IDS=' "$fleet_env" 2>/dev/null; then
       :
     else
-      printf '\n# Multi-profile (Hermes-native). default=Lemuel, olivia=Olivia Tara\nPROFILE_IDS="default olivia"\n' >>"$fleet_env"
+      printf '\n# Multi-profile (Hermes-native). default=Lemuel, trimegisto=Hermes Trimegisto\nPROFILE_IDS="default trimegisto"\n' >>"$fleet_env"
     fi
   fi
-  envfile_set_if_empty "$fleet_env" AGENT_B_EMAIL "olivia@agenthood.me"
-  envfile_set_if_empty "$fleet_env" AGENT_B_DISPLAY_NAME "Olivia Tara"
-  envfile_set_if_empty "$fleet_env" AGENT_B_PUBLIC_HOST "oliviatara.dihola.io"
+  envfile_set_if_empty "$fleet_env" AGENT_B_EMAIL "hermes@agenthood.me"
+  envfile_set_if_empty "$fleet_env" AGENT_B_DISPLAY_NAME "Hermes Trimegisto"
+  envfile_set_if_empty "$fleet_env" AGENT_B_PUBLIC_HOST "hermes.dihola.io"
   # Hermes side of infra divide: 10443 (+ Telegram via 80→10443); OpenClaw keeps :8443.
   envfile_set_if_empty "$fleet_env" AGENT_B_INGRESS_PORT "10443"
   envfile_set_if_empty "$fleet_env" AGENT_B_EXTRA_INGRESS_PORTS "7443"
@@ -104,9 +105,9 @@ prof_env="${home}/env.local"
 if [[ "$DRY_RUN" == "0" ]]; then
   touch "$prof_env"
   chmod 600 "$prof_env"
-  envfile_set_if_empty "$prof_env" HERMES_EMAIL "olivia@agenthood.me"
-  envfile_set_if_empty "$prof_env" HERMES_EMAIL_DISPLAY_NAME "Olivia Tara"
-  envfile_set_if_empty "$prof_env" HERMES_PUBLIC_HOST "oliviatara.dihola.io"
+  envfile_set_if_empty "$prof_env" HERMES_EMAIL "hermes@agenthood.me"
+  envfile_set_if_empty "$prof_env" HERMES_EMAIL_DISPLAY_NAME "Hermes Trimegisto"
+  envfile_set_if_empty "$prof_env" HERMES_PUBLIC_HOST "hermes.dihola.io"
   envfile_set_if_empty "$prof_env" HERMES_INGRESS_PORT "10443"
   envfile_set_if_empty "$prof_env" HERMES_EXTRA_INGRESS_PORTS "7443"
   envfile_set_if_empty "$prof_env" HERMES_API_PORT "11643"
@@ -120,9 +121,9 @@ if [[ "$DRY_RUN" == "0" ]]; then
   envfile_set_if_empty "$prof_env" A2A_PORT "9920"
   envfile_set_if_empty "$prof_env" IDENTYCLAW_AUTH_PORT "9921"
   envfile_set_if_empty "$prof_env" IDENTYCLAW_HOOKS_PORT "9922"
-  envfile_set_if_empty "$prof_env" A2A_PUBLIC_URL "https://oliviatara.dihola.io:7443"
-  envfile_set_if_empty "$prof_env" IDENTYCLAW_WEBHOOK_URL "https://oliviatara.dihola.io:7443"
-  envfile_set_if_empty "$prof_env" IDENTYCLAW_CONTACT_URI "email:agenthood.me:olivia@agenthood.me"
+  envfile_set_if_empty "$prof_env" A2A_PUBLIC_URL "https://hermes.dihola.io:8443"
+  envfile_set_if_empty "$prof_env" IDENTYCLAW_WEBHOOK_URL "https://hermes.dihola.io:8443"
+  envfile_set_if_empty "$prof_env" IDENTYCLAW_CONTACT_URI "email:agenthood.me:hermes@agenthood.me"
 fi
 
 # --- 2. File secrets via running OpenClaw container (mode 0700 on host) ------
@@ -245,12 +246,12 @@ if src.exists():
 take("RODIT_NEAR_CREDENTIALS_SOURCE", "file")
 if near.exists():
     take("NEAR_CREDENTIALS_FILE_PATH", str(near))
-take("TELEGRAM_WEBHOOK_URL", "https://oliviatara.dihola.io:80/telegram")
+take("TELEGRAM_WEBHOOK_URL", "https://hermes.dihola.io:80/telegram")
 take("TELEGRAM_WEBHOOK_PORT", "8743")
 take("WEBHOOK_ENABLED", "true")
 take("WEBHOOK_PORT", "8744")
 take("API_SERVER_PORT", "8742")
-take("A2A_PUBLIC_URL", "https://oliviatara.dihola.io:7443")
+take("A2A_PUBLIC_URL", "https://hermes.dihola.io:8443")
 take("A2A_HOST", "127.0.0.1")
 take("A2A_PORT", "9920")
 take("A2A_AUTH_SIDECAR_PORT", "9921")
@@ -258,7 +259,7 @@ take("IDENTYCLAW_AUTH_PORT", "9921")
 take("IDENTYCLAW_HOOKS_PORT", "9922")
 take("IDENTYCLAW_A2A_AUTH", "passport-jwt")
 take("IDENTYCLAW_JWT_ISSUER", "https://api.identyclaw.com")
-# Olivia NEAR account id is the JWT audience for inbound peers
+# Trimegisto NEAR account id is the JWT audience for inbound peers
 take("IDENTYCLAW_JWT_AUDIENCE", "5f451f161793275f03b82ee3cdb93d75ec57d90878d9aaff0d5bcd5a457d488e")
 # Never keep OpenClaw workspace paths — terminal/shell cd would fail on Hermes.
 for stale in ("MESSAGING_CWD", "TERMINAL_CWD", "OPENCLAW_HOME", "OPENCLAW_STATE_DIR"):
@@ -361,14 +362,14 @@ if [[ "$DO_CUTOVER" != "1" ]]; then
   echo "  ${HERMES_ROOT}/hermes.sh migrate-olivia --cutover"
   echo "  # or manually:"
   echo "  podman stop openclaw-nginx openclaw-agent-b"
-  echo "  ${HERMES_ROOT}/hermes.sh start olivia"
+  echo "  ${HERMES_ROOT}/hermes.sh start trimegisto"
   exit 0
 fi
 
-echo "==> Cutover: stop OpenClaw agent-b only; Olivia joins hermes-agent-pod (OpenClaw keeps :8443)"
+echo "==> Cutover: stop OpenClaw agent-b only; Trimegisto joins hermes-agent-pod (OpenClaw keeps :8443)"
 run podman stop openclaw-agent-b 2>/dev/null || true
 
-# Copy LE certs into fleet if missing (SAN covers oliviatara; shared hermes-nginx uses fleet certs)
+# Copy LE certs into fleet if missing (SAN covers hermes.dihola.io; shared hermes-nginx uses fleet certs)
 if [[ "$DRY_RUN" == "0" ]]; then
   fleet_certs="$(hermes_fleet_dir)/certs"
   if [[ ! -s "${fleet_certs}/fullchain.pem" && -s "${OPENCLAW_APP}/certs/fullchain.pem" ]]; then
@@ -380,19 +381,19 @@ if [[ "$DRY_RUN" == "0" ]]; then
   fi
 fi
 
-select_profile olivia
+select_profile trimegisto
 if [[ "$DRY_RUN" == "1" ]]; then
-  echo "DRY: ${HERMES_ROOT}/hermes.sh start olivia"
+  echo "DRY: ${HERMES_ROOT}/hermes.sh start trimegisto"
 else
-  bash "${HERMES_ROOT}/hermes.sh" start olivia
+  bash "${HERMES_ROOT}/hermes.sh" start trimegisto
 fi
 
 echo "==> Cutover done. Smoke:"
-echo "  curl -sk https://oliviatara.dihola.io:10443/health"
-echo "  curl -sk https://oliviatara.dihola.io:80/health"
-echo "  curl -sk https://oliviatara.dihola.io:7443/health"
+echo "  curl -sk https://hermes.dihola.io:10443/health"
+echo "  curl -sk https://hermes.dihola.io:80/health"
+echo "  curl -sk https://hermes.dihola.io:8443/health"
 echo "  curl -sk https://joe.dihola.io:8443/health"
 echo "  curl -sk https://daniel.dihola.io:8443/health"
 echo "  curl -sk https://identyclaw-concierge.identyclaw.com:10443/health"
-echo "  ${HERMES_ROOT}/hermes.sh -p olivia idcp me"
+echo "  ${HERMES_ROOT}/hermes.sh -p trimegisto idcp me"
 echo "  ${HERMES_ROOT}/hermes.sh -p default idcp me"

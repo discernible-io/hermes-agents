@@ -4,17 +4,26 @@ Umbrella repo: rootless Podman operator (`deploy/`) plus helpers for
 [IdentyClaw Passport](https://purchase.identyclaw.com) on stock
 [Nous Research Hermes Agent](https://github.com/NousResearch/hermes-agent).
 
-Passport plugins are separate public repos. Hermes core stays upstream — install
-plugins with the official Hermes CLI documented by Nous:
+Passport plugins live in the
+[hermes-identyclaw](https://github.com/discernible-io/hermes-identyclaw)
+monorepo (catalog `subdir` pins). Hermes core stays upstream — install with the
+official Hermes CLI:
 [Plugins](https://hermes-agent.nousresearch.com/docs/user-guide/features/plugins).
 
-| Piece | Repo |
+| Piece | Source |
 |---|---|
-| Auth / `idcp` | [discernible-io/hermes-identyclaw-auth](https://github.com/discernible-io/hermes-identyclaw-auth) |
-| A2A plugin | [discernible-io/hermes-identyclaw-a2a](https://github.com/discernible-io/hermes-identyclaw-a2a) |
-| Webhooks plugin | [discernible-io/hermes-identyclaw-webhook](https://github.com/discernible-io/hermes-identyclaw-webhook) |
+| Passport core | `identyclaw-auth` → `packages/auth` (≥ 0.4.7; QR/MFSK stay here) |
+| Optional face | `identyclaw-presence` → `packages/presence` (0.1.0; LiveKit/Anam HTTP client) |
+| Webhooks | `identyclaw-webhooks` → `packages/webhooks` |
+| A2A | `identyclaw-a2a` → `packages/a2a` |
+| Catalog drafts | [`plugin-catalog/`](plugin-catalog/) (Nous submission staging) |
+| Ops notes | [`AGENTS.md`](AGENTS.md) |
 | [`install.sh`](install.sh) | Optional one-shot installer into `$HERMES_HOME` |
 | [`deploy/`](deploy/README.md) | Optional Podman operator for this host |
+
+**Passport ≠ presence.** Install auth alone for identity. Install presence only
+when an agent needs LiveKit/Anam face (e.g. Mateo). Face ≠ proof. Never put
+`ANAM_*` / LiveKit API secrets in Hermes agent envs.
 
 ## Install on an existing Hermes agent (official Nous CLI)
 
@@ -23,32 +32,40 @@ Prerequisite: Hermes already installed from
 ([docs](https://hermes-agent.nousresearch.com/)). `$HERMES_HOME` defaults to
 `~/.hermes`.
 
-### Tier 1 — Call federated peers (Passport as client)
-
-Install the IdentyClaw auth plugin (official Hermes plugin installer):
+### Tier 1 — Passport core (client)
 
 ```bash
-hermes plugins install discernible-io/hermes-identyclaw-auth --enable
+hermes plugins install identyclaw-auth --enable
+# or: hermes plugins install discernible-io/hermes-identyclaw#packages/auth --enable
 hermes identyclaw install-deps
 # Mint Passport at https://purchase.identyclaw.com (recipient = printed account_id)
 hermes identyclaw ensure_session
 hermes identyclaw me
 ```
 
-`install-deps` installs Node deps and creates a NEAR implicit account when none is
-present (prints `account_id`). Re-run `hermes identyclaw enroll` only to reprint the id.
+No `identyclaw_presence_*` tools. Optional docs MCP:
+`hermes mcp add IdentyClawDocs --url https://api.identyclaw.com/mcp`
 
-Optional docs MCP: `hermes mcp add IdentyClawDocs --url https://api.identyclaw.com/mcp`
+### Optional — agent-face (presence)
+
+```bash
+hermes plugins install identyclaw-presence --enable
+# or: discernible-io/hermes-identyclaw#packages/presence
+# optional: IDENTYCLAW_PRESENCE_CONTROL_URL=http://127.0.0.1:PORT
+hermes presence status   # NOT: hermes identyclaw presence_status
+```
+
+Unset control URL → contract stub until livekitworker-idc TODO item 14 /
+`docs/PRESENCE-CONTROL-PLANE.md`.
 
 ### Tier 2 — Be a Passport peer (A2A + signed /hooks/*)
 
-Requires Tier 1 with the auth sidecar healthy on `:9910`, then install the platform
-plugins ([Plugins guide](https://hermes-agent.nousresearch.com/docs/user-guide/features/plugins)):
+Requires Tier 1 with the auth sidecar healthy on `:9910`:
 
 ```bash
 hermes identyclaw sidecar start
-hermes plugins install discernible-io/hermes-identyclaw-a2a --enable
-hermes plugins install discernible-io/hermes-identyclaw-webhook --enable
+hermes plugins install identyclaw-a2a --enable
+hermes plugins install identyclaw-webhooks --enable
 ```
 
 `identyclaw-a2a` registers platform `identyclaw_a2a` and `identyclaw_a2a_*` tools
@@ -57,8 +74,6 @@ hermes plugins install discernible-io/hermes-identyclaw-webhook --enable
 elevated methods use `A2A_PEER_TIERS` (`A2A_TRUSTED_PEERS` is a deprecated alias
 for the trusted tier).
 
-Verify and manage with the same Nous CLI:
-
 ```bash
 hermes plugins list
 hermes plugins capabilities identyclaw-a2a
@@ -66,8 +81,7 @@ hermes identyclaw sidecar status
 ```
 
 HMAC `/webhooks/{route}` is unchanged. Signed ingress is `/hooks/wake` and
-`/hooks/agent`. Plugin manifests install as `$HERMES_HOME/plugins/identyclaw-auth/`,
-`$HERMES_HOME/plugins/identyclaw-a2a/`, and `$HERMES_HOME/plugins/identyclaw-webhooks/`.
+`/hooks/agent`.
 
 NixOS users can declare the same GitHub sources via
 [`extraPlugins`](https://hermes-agent.nousresearch.com/docs/getting-started/nix-setup)
@@ -75,14 +89,13 @@ instead of `hermes plugins install`.
 
 ### Optional: one-shot helper from this umbrella
 
-If you prefer a single script (clones siblings next to this repo):
-
 ```bash
 git clone https://github.com/discernible-io/hermes-agents.git
 cd hermes-agents
-./install.sh                      # Tier 1 via hermes plugins install
-./install.sh --peer               # Tier 2 (auth playbook / peer plugins)
-./install.sh --local --fetch --peer   # sibling clone + copy (no hermes CLI)
+./install.sh                      # Passport core via hermes plugins install
+./install.sh --peer               # + A2A + webhooks
+./install.sh --presence           # + optional presence (face)
+./install.sh --local --fetch --peer --presence
 ```
 
 ## Podman on this host
@@ -90,7 +103,8 @@ cd hermes-agents
 ```bash
 cd ~/hermes-agents
 ./hermes.sh init && ./hermes.sh setup
-./hermes.sh identyclaw-peer-install   # optional peer stack
+./hermes.sh identyclaw-peer-install       # Passport peer (no presence)
+./hermes.sh identyclaw-presence-install   # face agents (auth + presence)
 ./hermes.sh start
 ```
 
@@ -98,9 +112,10 @@ Runtime state: `~/hermes-agents-app/` (`HERMES_APP_DIR`). See [`deploy/README.md
 
 ## What this repo does not do
 
-- It does not vendor Hermes core or the IdentyClaw plugin source.
+- It does not vendor Hermes core or Anam/LiveKit SDKs.
+- `deploy/idcp` is Passport auth only (symlink to `packages/auth`); presence is a separate plugin install.
 - Passport replaces federated peer API keys, not model-provider keys.
-- NEAR private keys and JWTs never go in git, skills, or chat.
+- NEAR private keys, JWTs, and worker face secrets never go in git, skills, or chat.
 
 <!-- discernible-io:product-links -->
 ## Links

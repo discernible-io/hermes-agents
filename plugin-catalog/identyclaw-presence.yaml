@@ -1,0 +1,37 @@
+# Staging draft for NousResearch/hermes-agent plugin-catalog/
+# Source: discernible-io/hermes-identyclaw @ 3a45ad1 (packages/presence 0.1.0)
+name: identyclaw-presence
+title: IdentyClaw Presence
+repo: https://github.com/discernible-io/hermes-identyclaw
+sha: 3a45ad1bcc11a2ac791f3cb7820eed41b8abbd1a
+subdir: packages/presence
+version: "0.1.0"
+description: >-
+  Optional LiveKit/Anam agent-face for Hermes (identyclaw-presence). Thin HTTP
+  client to the worker control plane. Disclosure — Face ≠ proof (QR/MFSK stay in
+  identyclaw-auth); install only if agent-face is wanted — core Passport does not
+  require this plugin; only optional env IDENTYCLAW_PRESENCE_CONTROL_URL (unset →
+  contract stub until livekitworker-idc control plane lands); never stores or
+  reads ANAM_* or LiveKit API secrets (those stay on the worker host); no Anam /
+  LiveKit SDKs in this package; no telemetry. Companion to identyclaw-auth.
+maintainer: discernible-io
+tier: community
+category: voice
+docs_url: https://github.com/discernible-io/hermes-identyclaw/tree/main/packages/presence
+# Catalog schema has requires_env only; control URL is optional (plugin.yaml optional_env).
+# Documented here for operators / Nous disclosure review:
+# optional_env: [IDENTYCLAW_PRESENCE_CONTROL_URL]
+known_issues:
+  - >-
+    Real start|stop|speak|status against a live worker waits on livekitworker-idc
+    TODO item 14 and docs/PRESENCE-CONTROL-PLANE.md. Unset
+    IDENTYCLAW_PRESENCE_CONTROL_URL correctly returns the contract stub.
+capabilities:
+  provides_tools:
+    - identyclaw_presence_status
+    - identyclaw_presence_start
+    - identyclaw_presence_stop
+    - identyclaw_presence_speak
+  provides_hooks: []
+  provides_middleware: []
+  requires_env: []

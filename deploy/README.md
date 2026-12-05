@@ -10,12 +10,14 @@ can sync this checkout without carrying runtime state.
 | Path | Purpose |
 |------|---------|
 | `~/hermes-agents/` | Umbrella (Podman wrapper + install.sh) |
-| `~/hermes-identyclaw-auth/` | Sibling: auth plugin (`identyclaw-auth`) — `deploy/idcp` → symlink |
-| `~/hermes-identyclaw-a2a/` | Sibling: A2A plugin (`identyclaw-a2a`) |
-| `~/hermes-identyclaw-webhooks/` or `~/hermes-identyclaw-webhook/` | Sibling: RODiT `/hooks/*` plugin (`identyclaw-webhooks`) |
-| `~/hermes-agents/deploy/` | Podman scripts, `idcp/`, nginx sidecar, IdentyClaw skill |
+| `~/hermes-identyclaw/` | Preferred monorepo — `packages/{auth,presence,webhooks,a2a}` |
+| `deploy/idcp` | Symlink → `hermes-identyclaw/packages/auth` only (Passport core; **not** presence) |
+| `~/hermes-agents/deploy/` | Podman scripts, nginx sidecar |
 | `~/hermes-agents-app/` | Runtime home (mounted at `/opt/data`) — `env.local`, `.env`, `config.yaml`, `skills/`, `memories/`, `sessions/` |
 | `~/hermes-agents-app-memory-backups/` | Copies of `memories/` and `SOUL.md` (outside the app dir, so `nuke` cannot delete them) |
+
+Deprecated standalone siblings (`hermes-identyclaw-auth`, `-a2a`, `-webhook`) remain
+fallback paths only. Catalog drafts: [`../plugin-catalog/`](../plugin-catalog/).
 
 Override the app root with `HERMES_APP_DIR=/custom/path`. Memory backup location: `HERMES_MEMORY_BACKUP_DIR`. Each new snapshot is capped immediately, and `~/infra/cleanup-disk-space-weekly.sh` applies the same cap every Sunday: keep 30 newest (`HERMES_MEMORY_BACKUP_KEEP`), drop copies older than 90 days (`HERMES_MEMORY_BACKUP_RETENTION_DAYS`), and stay under 64 MiB (`HERMES_MEMORY_BACKUP_MAX_BYTES`). The newest snapshot and `LATEST` are always kept.
 
@@ -153,11 +155,14 @@ Operator API remains on `http://127.0.0.1:${HERMES_API_PORT}` (not on the public
 
 ## IdentyClaw Passport (RODiT)
 
-Host-login path (portable brief — not OpenClaw plugins). Secrets stay in the **app** directory:
+Host-login path (portable brief — not OpenClaw plugins). Secrets stay in the **app** directory.
+
+**Passport core** (`identyclaw-auth`) is separate from optional **presence**
+(`identyclaw-presence` LiveKit/Anam face). See [`../AGENTS.md`](../AGENTS.md).
 
 | Path | Role |
 |------|------|
-| `hermes-agent/deploy/idcp/` | Synced helper CLI |
+| `deploy/idcp/` | Symlink to monorepo `packages/auth` (Passport CLI + sidecar; no presence) |
 | `hermes-agents-app/secrets/near-credentials/` | NEAR key JSON |
 | `hermes-agents-app/secrets/identyclaw/` | JWT cache (per API host) |
 | `hermes-agents-app/skills/identity/identyclaw/` | Agent skill |
@@ -173,6 +178,27 @@ Host-login path (portable brief — not OpenClaw plugins). Secrets stay in the *
 ./hermes.sh idcp me
 ./hermes.sh start                   # recreates gateway with /opt/idcp mount
 ```
+
+Peer stack (auth + a2a + webhooks — **no** presence):
+
+```bash
+./hermes.sh identyclaw-peer-install
+```
+
+Agent-face (auth + presence; e.g. Mateo). CLI is `hermes presence …`, not
+`hermes identyclaw presence_status`. Wire `IDENTYCLAW_PRESENCE_CONTROL_URL` in
+the profile `.env` under `../hermes-agents-app` (or `homes/<id>/.env`) only when
+talking to the worker control plane — never in this git repo, and never
+`ANAM_*` / LiveKit API secrets (livekitworker-idc TODO item 14 +
+`docs/PRESENCE-CONTROL-PLANE.md`).
+
+```bash
+./hermes.sh -p <profile> identyclaw-presence-install
+```
+
+`deploy/idcp` README links such as `../presence` resolve inside the monorepo
+(`packages/presence`), not as `deploy/presence`. Do not vendor presence under
+`deploy/`.
 
 Home JWT is **not** accepted on federated peers. Remint per `apiEndpoint` (no API key):
 
@@ -218,7 +244,7 @@ auth/nginx containers).
 | Knob | Meaning |
 |------|---------|
 | `HERMES_CAMOFOX` / `AGENT_L_CAMOFOX` | default (Lemuel); **on** when unset |
-| `AGENT_B_CAMOFOX=1` | enable for olivia |
+| `AGENT_B_CAMOFOX=1` | enable for trimegisto (Hermes Trimegisto) |
 | `AGENT_C_CAMOFOX=1` | enable for cornelius |
 | `AGENT_*_CAMOFOX_NOVNC_PORT` | loopback noVNC (defaults 6080 / 6081 / 6082) |
 | `AGENT_*_CAMOFOX_API_PORT` | in-pod API (defaults 9377 / 9378 / 9379) |

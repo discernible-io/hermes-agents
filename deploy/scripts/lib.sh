@@ -1198,7 +1198,7 @@ stop_hermes_pod_stack() {
   auth_name="${HERMES_IDENTYCLAW_AUTH_CONTAINER:-hermes-identyclaw-auth}"
   pod_name="${HERMES_POD:-hermes-agent-pod}"
   fleet_nginx="${HERMES_DEFAULT_NGINX_CONTAINER:-hermes-nginx}"
-  # Never destroy a foreign/shared pod (Olivia on hermes-agent-pod or legacy openclaw pod).
+  # Never destroy a foreign/shared pod (Trimegisto on hermes-agent-pod or legacy openclaw pod).
   case "$pod_name" in
     hermes-agent-pod|hermes-*-pod) owned_pod=1 ;;
     *) owned_pod=0 ;;
@@ -1218,7 +1218,7 @@ stop_hermes_pod_stack() {
   podman stop "$name" 2>/dev/null || true
   podman rm -f "$name" 2>/dev/null || true
   # Per-profile Camofox: always drop this profile's sidecar. Owned-pod rm below
-  # would remove it too; joiners (Olivia / Cornelius) need an explicit rm.
+  # would remove it too; joiners (Trimegisto / Cornelius) need an explicit rm.
   if command -v profile_camofox_container >/dev/null 2>&1; then
     local camo
     camo="$(profile_camofox_container "${HERMES_PROFILE:-default}")"

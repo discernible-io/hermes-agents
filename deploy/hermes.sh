@@ -19,16 +19,17 @@
 #   ./hermes.sh idcp-setup     # Resume Passport: auto enroll → purchase → session
 #   ./hermes.sh idcp-install   # IdentyClaw helper + skill into app dir
 #   ./hermes.sh idcp <cmd…>    # ensure_session | create_hola | …
-#   ./hermes.sh identyclaw-peer-install  # opt-in A2A overlay + /hooks/* + auth sidecar
-#   ./hermes.sh identyclaw-auth-start    # start localhost auth sidecar on host
+#   ./hermes.sh identyclaw-peer-install     # Passport peer: auth + a2a + webhooks (no presence)
+#   ./hermes.sh identyclaw-presence-install # optional LiveKit/Anam face (auth + presence)
+#   ./hermes.sh identyclaw-auth-start       # start localhost auth sidecar on host
 #   ./hermes.sh identyclaw-auth-stop
 #   ./hermes.sh himalaya-install
 #   ./hermes.sh himalaya-password
 #   ./hermes.sh himalaya-test
 #   ./hermes.sh generate-certs [--force]
 #   ./hermes.sh build-nginx
-#   ./hermes.sh -p olivia|default|all start|stop|status
-#   ./hermes.sh migrate-olivia [--dry-run] [--cutover]
+#   ./hermes.sh -p trimegisto|default|all start|stop|status
+#   ./hermes.sh migrate-olivia [--dry-run] [--cutover]   # legacy → trimegisto
 #   ./hermes.sh migrate-cornelius [--dry-run] [--cutover]
 
 set -euo pipefail
@@ -118,6 +119,18 @@ identyclaw_webhooks_pkg() {
   else
     printf '%s' "${parent}/hermes-identyclaw-webhooks"
   fi
+}
+
+# Optional agent-face client (packages/presence). Not part of Passport peer stack.
+identyclaw_presence_pkg() {
+  if [[ -n "${IDENTYCLAW_PRESENCE_DIR:-}" ]]; then
+    printf '%s' "$IDENTYCLAW_PRESENCE_DIR"
+    return 0
+  fi
+  if identyclaw_monorepo_pkg presence; then
+    return 0
+  fi
+  printf '%s' "$(identyclaw_plugin_parent)/hermes-identyclaw-presence"
 }
 
 identyclaw_auth_container() {
@@ -466,7 +479,7 @@ cmd_start_standalone() {
   echo "Started ${HERMES_CONTAINER} (standalone, restart=always) — API ${HERMES_API_PORT}, Telegram webhook ${HERMES_TELEGRAM_PORT}"
 }
 
-# Recreate fleet hermes-nginx from fleet-home rendered conf (Lemuel + Olivia SNI).
+# Recreate fleet hermes-nginx from fleet-home rendered conf (Lemuel + Trimegisto SNI).
 refresh_fleet_hermes_nginx() {
   local fleet z cert_dir nginx_conf nginx_name saved_profile
   fleet="$(hermes_fleet_dir)"
@@ -475,7 +488,7 @@ refresh_fleet_hermes_nginx() {
   nginx_conf="${fleet}/nginx/nginx.conf"
   saved_profile="${HERMES_PROFILE:-}"
 
-  # Render from default/fleet context so AGENT_B_* Olivia upstreams are included.
+  # Render from default/fleet context so AGENT_B_* Trimegisto upstreams are included.
   select_profile default
   ensure_hermes_nginx_conf || {
     [[ -n "$saved_profile" ]] && select_profile "$saved_profile"
@@ -574,14 +587,14 @@ cmd_start_pod() {
       echo "Extra ingress publish: host :${extra_port} → nginx :${HERMES_INGRESS_PORT}"
     done
 
-    # When creating the fleet pod, also publish Olivia's API if she joins it.
+    # When creating the fleet pod, also publish Trimegisto's API if it joins.
     if [[ "${HERMES_PROFILE:-default}" == "default" ]]; then
-      local olivia_api_host olivia_api_listen
-      olivia_api_host="${AGENT_B_API_PORT:-}"
-      olivia_api_listen="${AGENT_B_API_SERVER_PORT:-8742}"
-      if [[ -n "$olivia_api_host" && "$olivia_api_host" != "${HERMES_API_PORT}" ]]; then
-        pod_ports+=(-p "$(hermes_api_publish_spec "$olivia_api_host" "$olivia_api_listen")")
-        echo "Olivia API publish: $(hermes_api_publish_spec "$olivia_api_host" "$olivia_api_listen")"
+      local peer_api_host peer_api_listen
+      peer_api_host="${AGENT_B_API_PORT:-}"
+      peer_api_listen="${AGENT_B_API_SERVER_PORT:-8742}"
+      if [[ -n "$peer_api_host" && "$peer_api_host" != "${HERMES_API_PORT}" ]]; then
+        pod_ports+=(-p "$(hermes_api_publish_spec "$peer_api_host" "$peer_api_listen")")
+        echo "Trimegisto API publish: $(hermes_api_publish_spec "$peer_api_host" "$peer_api_listen")"
       fi
     fi
 
@@ -609,7 +622,7 @@ cmd_start_pod() {
   podman "${args[@]}"
 
   if [[ "$share_nginx" == "1" ]]; then
-    # Olivia (or other joiner): no per-profile nginx — refresh shared fleet nginx.
+    # Trimegisto (or other joiner): no per-profile nginx — refresh shared fleet nginx.
     podman rm -f "hermes-${HERMES_PROFILE}-nginx" 2>/dev/null || true
     refresh_fleet_hermes_nginx || echo "Warning: failed to refresh fleet hermes-nginx" >&2
   else
@@ -1258,6 +1271,107 @@ cmd_identyclaw_peer_install() {
   echo "  3. ./hermes.sh start   # recreates gateway + in-pod auth sidecar + nginx /hooks + /api/login"
   echo "  4. ./hermes.sh build-nginx && restart if nginx routes are stale"
   echo "  (Optional host-only debug: ./hermes.sh identyclaw-auth-start — not used by the gateway)"
+  echo "  (Optional agent-face: ./hermes.sh identyclaw-presence-install — separate from Passport peer)"
+}
+
+# Optional LiveKit/Anam agent-face (identyclaw-presence). Does NOT install peer A2A/webhooks.
+# Passport core = auth alone. Face agents (e.g. Mateo): auth + presence.
+# Never writes ANAM_* / LIVEKIT_* — only optional IDENTYCLAW_PRESENCE_CONTROL_URL.
+cmd_identyclaw_presence_install() {
+  ensure_app_layout
+  ensure_idcp_layout
+  load_env
+  local app pkg_auth pkg_presence plugins_dir
+  app="$(hermes_app_dir)"
+  pkg_auth="$(identyclaw_auth_pkg)"
+  pkg_presence="$(identyclaw_presence_pkg)"
+  plugins_dir="${app}/plugins"
+
+  [[ -d "$pkg_auth" && -d "$pkg_presence" ]] || {
+    echo "missing IdentyClaw checkouts for agent-face:" >&2
+    echo "  auth     → ${pkg_auth}" >&2
+    echo "  presence → ${pkg_presence}" >&2
+    echo "Clone hermes-identyclaw next to hermes-agents (packages/auth + packages/presence)," >&2
+    echo "or set IDENTYCLAW_AUTH_DIR / IDENTYCLAW_PRESENCE_DIR / IDENTYCLAW_MONOREPO_DIR." >&2
+    exit 1
+  }
+
+  _idcp_install_core
+  echo "Installing auth package deps in ${pkg_auth} ..."
+  (cd "$pkg_auth" && npm install --omit=dev)
+
+  if [[ ! -w "$app" ]]; then
+    if ! command -v podman >/dev/null 2>&1; then
+      echo "App dir ${app} is not writable (gateway owns it) and podman is missing." >&2
+      echo "Stop the gateway and reclaim: ./hermes.sh stop && ./hermes.sh own host" >&2
+      exit 1
+    fi
+    echo "App dir owned by gateway UID — installing presence plugins via podman unshare ..."
+    podman unshare bash -c "
+      set -euo pipefail
+      mkdir -p $(printf '%q' "$app/plugins") $(printf '%q' "$app/bin")
+      rm -rf $(printf '%q' "$app/plugins/identyclaw-auth") \
+        $(printf '%q' "$app/plugins/identyclaw-presence")
+      mkdir -p $(printf '%q' "$app/plugins/identyclaw-auth") \
+        $(printf '%q' "$app/plugins/identyclaw-presence")
+      cp -a $(printf '%q' "$pkg_auth")/. $(printf '%q' "$app/plugins/identyclaw-auth/")
+      cp -a $(printf '%q' "$pkg_presence")/. $(printf '%q' "$app/plugins/identyclaw-presence/")
+      rm -rf $(printf '%q' "$app/plugins/identyclaw-auth/.git") \
+        $(printf '%q' "$app/plugins/identyclaw-presence/.git") \
+        $(printf '%q' "$app/plugins/identyclaw-auth/__pycache__") \
+        $(printf '%q' "$app/plugins/identyclaw-presence/__pycache__")
+    "
+    podman unshare bash -c "
+      app=$(printf '%q' "$app")
+      owner=\$(stat -c '%u' \"\$app\" 2>/dev/null || echo 10000)
+      chown -R \"\$owner:\$owner\" \
+        \"\$app/plugins/identyclaw-auth\" \
+        \"\$app/plugins/identyclaw-presence\" 2>/dev/null || true
+    "
+  else
+    mkdir -p "$plugins_dir" "$app/bin"
+    rm -rf "${plugins_dir}/identyclaw-auth" "${plugins_dir}/identyclaw-presence"
+    mkdir -p "${plugins_dir}/identyclaw-auth" "${plugins_dir}/identyclaw-presence"
+    cp -a "$pkg_auth"/. "${plugins_dir}/identyclaw-auth/"
+    cp -a "$pkg_presence"/. "${plugins_dir}/identyclaw-presence/"
+    rm -rf "${plugins_dir}/identyclaw-auth/.git" \
+      "${plugins_dir}/identyclaw-presence/.git" \
+      "${plugins_dir}/identyclaw-auth/__pycache__" \
+      "${plugins_dir}/identyclaw-presence/__pycache__"
+  fi
+  ensure_idcp_layout
+
+  if command -v python3 >/dev/null 2>&1; then
+    local merge_py="${HERMES_ROOT}/scripts/merge-identyclaw-presence-config.py"
+    if [[ -w "$app" ]]; then
+      python3 "$merge_py" "$app"
+    else
+      podman unshare python3 "$merge_py" "$app"
+    fi
+  fi
+
+  # Wire control URL only when already set (do not invent ANAM_*/LIVEKIT_*).
+  if [[ -n "${IDENTYCLAW_PRESENCE_CONTROL_URL:-}" ]]; then
+    upsert_env_local_kv "$(hermes_env_file)" IDENTYCLAW_PRESENCE_CONTROL_URL \
+      "$IDENTYCLAW_PRESENCE_CONTROL_URL"
+    if [[ -e "$(hermes_gateway_env_file)" ]] || podman unshare test -e "$(hermes_gateway_env_file)" 2>/dev/null; then
+      upsert_env_local_kv "$(hermes_gateway_env_file)" IDENTYCLAW_PRESENCE_CONTROL_URL \
+        "$IDENTYCLAW_PRESENCE_CONTROL_URL"
+    fi
+  fi
+
+  echo ""
+  echo "IdentyClaw presence (agent-face) installed."
+  echo "  Plugins → ${plugins_dir}/identyclaw-auth , identyclaw-presence"
+  echo "  CLI     → hermes presence <status|start|stop|speak>  (NOT hermes identyclaw presence_*)"
+  echo "  Env     → IDENTYCLAW_PRESENCE_CONTROL_URL only (unset → contract stub)"
+  echo "  Secrets → never set ANAM_* / LIVEKIT_* here; they stay on livekitworker-idc"
+  echo "  Control → worker TODO item 14 + docs/PRESENCE-CONTROL-PLANE.md"
+  if container_is_running "${HERMES_CONTAINER:-hermes}"; then
+    echo ""
+    echo "Gateway is running — recreate so plugins load:"
+    echo "  ./hermes.sh start"
+  fi
 }
 
 cmd_identyclaw_auth_start() {
@@ -1670,7 +1784,7 @@ cmd_migrate_cornelius() {
 }
 
 # Optional leading profile selector: ./hermes.sh [-p PROFILE|all] <cmd> …
-# Also accepts legacy OpenClaw ids (agent-b → olivia, agent-c → cornelius, agent-l → default).
+# Also accepts legacy OpenClaw ids (agent-b → trimegisto, agent-c → cornelius, agent-l → default).
 main() {
   local cmd profile_arg=""
   while [[ $# -gt 0 ]]; do
@@ -1691,12 +1805,12 @@ main() {
   cmd="${1:-}"
   shift || true
 
-  # Bare profile as first positional for start/stop/status/logs: ./hermes.sh start olivia
+  # Bare profile as first positional for start/stop/status/logs: ./hermes.sh start trimegisto
   case "$cmd" in
     start|stop|status|logs)
       if [[ -z "$profile_arg" && -n "${1:-}" ]]; then
         case "$1" in
-          all|default|olivia|cornelius|agent-b|agent-c|agent-l|lemuel)
+          all|default|trimegisto|hermes|olivia|cornelius|agent-b|agent-c|agent-l|lemuel)
             profile_arg="$1"
             shift || true
             ;;
@@ -1710,7 +1824,7 @@ main() {
       start|stop|status)
         # These commands iterate targets themselves.
         ;;
-      logs|chat|exec|idcp|idcp-setup|idcp-install|identyclaw-peer-install|identyclaw-auth-start|identyclaw-auth-stop|himalaya-install|himalaya-password|himalaya-test|generate-certs|own)
+      logs|chat|exec|idcp|idcp-setup|idcp-install|identyclaw-peer-install|identyclaw-presence-install|identyclaw-auth-start|identyclaw-auth-stop|himalaya-install|himalaya-password|himalaya-test|generate-certs|own)
         select_profile "$(hermes_normalize_profile_id "$profile_arg")"
         ;;
     esac
@@ -1744,6 +1858,7 @@ main() {
     idcp-install) cmd_idcp_install "$@" ;;
     idcp) cmd_idcp "$@" ;;
     identyclaw-peer-install) cmd_identyclaw_peer_install "$@" ;;
+    identyclaw-presence-install) cmd_identyclaw_presence_install "$@" ;;
     identyclaw-auth-start) cmd_identyclaw_auth_start "$@" ;;
     identyclaw-auth-stop) cmd_identyclaw_auth_stop "$@" ;;
     himalaya-install) cmd_himalaya_install "$@" ;;
