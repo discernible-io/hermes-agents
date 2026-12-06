@@ -1274,9 +1274,10 @@ cmd_identyclaw_peer_install() {
   echo "  (Optional agent-face: ./hermes.sh identyclaw-presence-install — separate from Passport peer)"
 }
 
-# Optional LiveKit/Anam agent-face (identyclaw-presence). Does NOT install peer A2A/webhooks.
-# Passport core = auth alone. Face agents (e.g. Mateo): auth + presence.
-# Never writes ANAM_* / LIVEKIT_* — only optional IDENTYCLAW_PRESENCE_CONTROL_URL.
+# Optional presence (identyclaw-presence): LiveKit/Anam face + Recall meeting join.
+# Does NOT install peer A2A/webhooks. Passport core = auth alone.
+# Face/meeting agents (e.g. Mateo): auth + presence.
+# Never writes ANAM_* / LIVEKIT_* / RECALL_* — only optional IDENTYCLAW_PRESENCE_CONTROL_URL.
 cmd_identyclaw_presence_install() {
   ensure_app_layout
   ensure_idcp_layout
@@ -1350,7 +1351,7 @@ cmd_identyclaw_presence_install() {
     fi
   fi
 
-  # Wire control URL only when already set (do not invent ANAM_*/LIVEKIT_*).
+  # Wire control URL only when already set (do not invent ANAM_*/LIVEKIT_*/RECALL_*).
   if [[ -n "${IDENTYCLAW_PRESENCE_CONTROL_URL:-}" ]]; then
     upsert_env_local_kv "$(hermes_env_file)" IDENTYCLAW_PRESENCE_CONTROL_URL \
       "$IDENTYCLAW_PRESENCE_CONTROL_URL"
@@ -1361,12 +1362,14 @@ cmd_identyclaw_presence_install() {
   fi
 
   echo ""
-  echo "IdentyClaw presence (agent-face) installed."
+  echo "IdentyClaw presence (agent-face + Recall meeting join) installed."
   echo "  Plugins → ${plugins_dir}/identyclaw-auth , identyclaw-presence"
   echo "  CLI     → hermes presence <status|start|stop|speak>  (NOT hermes identyclaw presence_*)"
+  echo "  Recall  → hermes presence start --channel recall --meeting-url URL [--bot-name NAME]"
   echo "  Env     → IDENTYCLAW_PRESENCE_CONTROL_URL only (unset → contract stub)"
-  echo "  Secrets → never set ANAM_* / LIVEKIT_* here; they stay on livekitworker-idc"
+  echo "  Secrets → never set ANAM_* / LIVEKIT_* / RECALL_* here; they stay on livekitworker-idc"
   echo "  Control → worker TODO item 14 + docs/PRESENCE-CONTROL-PLANE.md"
+  echo "  Session → start a new chat session so the model sees presence_* tools"
   if container_is_running "${HERMES_CONTAINER:-hermes}"; then
     echo ""
     echo "Gateway is running — recreate so plugins load:"

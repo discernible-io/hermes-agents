@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Enable identyclaw-auth + identyclaw-presence in Hermes config.yaml.
 
-Passport core is auth alone. Presence is optional agent-face (LiveKit/Anam
-HTTP client). Does not touch A2A / webhooks peer enablement.
+Passport core is auth alone. Presence is optional agent-face / meeting join
+(LiveKit/Anam + Recall HTTP client). Does not touch A2A / webhooks peer
+enablement. Also enables the identyclaw-presence toolset on cli + messaging
+platforms listed under platform_toolsets.
 """
 from __future__ import annotations
 
@@ -19,6 +21,21 @@ except ImportError:
     raise SystemExit(0)
 
 MARKER = "# identyclaw-presence (managed by hermes.sh identyclaw-presence-install)"
+TOOLSET = "identyclaw-presence"
+# Platforms that should expose presence tools when present in platform_toolsets.
+MESSAGING_PLATFORMS = (
+    "cli",
+    "telegram",
+    "discord",
+    "whatsapp",
+    "slack",
+    "signal",
+    "homeassistant",
+    "qqbot",
+    "yuanbao",
+    "teams",
+    "google_chat",
+)
 
 
 def main() -> int:
@@ -58,6 +75,23 @@ def main() -> int:
             entry = {}
             entries[plug_id] = entry
         entry["enabled"] = True
+
+    platform_toolsets = data.setdefault("platform_toolsets", {})
+    if not isinstance(platform_toolsets, dict):
+        platform_toolsets = {}
+        data["platform_toolsets"] = platform_toolsets
+    for plat in MESSAGING_PLATFORMS:
+        tools = platform_toolsets.get(plat)
+        if tools is None:
+            if plat == "cli":
+                tools = []
+                platform_toolsets[plat] = tools
+            else:
+                continue
+        if not isinstance(tools, list):
+            continue
+        if TOOLSET not in tools:
+            tools.append(TOOLSET)
 
     out = yaml.safe_dump(data, sort_keys=False, default_flow_style=False)
     if MARKER not in out:

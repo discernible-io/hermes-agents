@@ -1,19 +1,21 @@
 # Staging draft for NousResearch/hermes-agent plugin-catalog/
-# Source: discernible-io/hermes-identyclaw @ 3a45ad1 (packages/presence 0.1.0)
+# Source: discernible-io/hermes-identyclaw @ 1d1ff1d (packages/presence 0.1.1)
 name: identyclaw-presence
 title: IdentyClaw Presence
 repo: https://github.com/discernible-io/hermes-identyclaw
-sha: 3a45ad1bcc11a2ac791f3cb7820eed41b8abbd1a
+sha: 1d1ff1de406b6b7cf185d2e7c8ef4e211d7ca094
 subdir: packages/presence
-version: "0.1.0"
+version: "0.1.1"
 description: >-
-  Optional LiveKit/Anam agent-face for Hermes (identyclaw-presence). Thin HTTP
+  Optional agent presence for Hermes (identyclaw-presence): LiveKit/Anam
+  agent-face and Recall.ai meeting join (Zoom / Teams / Google Meet). Thin HTTP
   client to the worker control plane. Disclosure — Face ≠ proof (QR/MFSK stay in
-  identyclaw-auth); install only if agent-face is wanted — core Passport does not
-  require this plugin; only optional env IDENTYCLAW_PRESENCE_CONTROL_URL (unset →
-  contract stub until livekitworker-idc control plane lands); never stores or
-  reads ANAM_* or LiveKit API secrets (those stay on the worker host); no Anam /
-  LiveKit SDKs in this package; no telemetry. Companion to identyclaw-auth.
+  identyclaw-auth); install only if agent-face or meeting join is wanted — core
+  Passport does not require this plugin; only optional env
+  IDENTYCLAW_PRESENCE_CONTROL_URL (unset → contract stub until livekitworker-idc
+  control plane lands); never stores or reads ANAM_*, LiveKit, or RECALL_*
+  secrets (those stay on the worker host); no Anam / LiveKit / Recall SDKs in
+  this package; no telemetry. Companion to identyclaw-auth.
 maintainer: discernible-io
 tier: community
 category: voice
@@ -25,7 +27,8 @@ known_issues:
   - >-
     Real start|stop|speak|status against a live worker waits on livekitworker-idc
     TODO item 14 and docs/PRESENCE-CONTROL-PLANE.md. Unset
-    IDENTYCLAW_PRESENCE_CONTROL_URL correctly returns the contract stub.
+    IDENTYCLAW_PRESENCE_CONTROL_URL correctly returns the contract stub with
+    channels: [livekit, recall].
 capabilities:
   provides_tools:
     - identyclaw_presence_status
