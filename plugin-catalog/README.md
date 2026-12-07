@@ -10,13 +10,15 @@ by stock Hermes.
 | [`identyclaw-auth.yaml`](identyclaw-auth.yaml) | `packages/auth` | Passport core (enroll, sidecar, HOLA, filesign, QR/MFSK) |
 | [`identyclaw-presence.yaml`](identyclaw-presence.yaml) | `packages/presence` 0.1.1 | Optional LiveKit/Anam face + Recall meeting join |
 
-Pinned to monorepo commit `1d1ff1de406b6b7cf185d2e7c8ef4e211d7ca094`
-([hermes-identyclaw](https://github.com/discernible-io/hermes-identyclaw)).
+Pinned to monorepo commit `967e9161576a9d373120cb810e13c4484aa00076`
+([hermes-identyclaw](https://github.com/discernible-io/hermes-identyclaw)) —
+auth **0.4.8**, webhooks **0.3.0** (Passport A2A folded in), presence **0.1.1**.
+Do not also install standalone `identyclaw-a2a` when using webhooks ≥ 0.3.0.
 
-**Passport vs presence:** install `identyclaw-auth` alone for Passport. Install
-`identyclaw-presence` only when an agent needs agent-face or Recall.ai
-Zoom/Teams/Meet join. Face ≠ proof. Never put `ANAM_*` / LiveKit / `RECALL_*`
-secrets in Hermes — those stay on
+**Passport vs presence:** install `identyclaw-auth` alone for Passport. Peer
+ingress = auth + `identyclaw-webhooks`. Install `identyclaw-presence` only when
+an agent needs agent-face or Recall.ai Zoom/Teams/Meet join. Face ≠ proof.
+Never put `ANAM_*` / LiveKit / `RECALL_*` secrets in Hermes — those stay on
 [livekitworker-idc](https://github.com/discernible-io/livekitworker-idc)
 (TODO item 14 + `docs/PRESENCE-CONTROL-PLANE.md`).
 

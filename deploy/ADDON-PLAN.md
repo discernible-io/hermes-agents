@@ -139,7 +139,7 @@ Practitioners who only want Passport on stock Hermes can copy `idcp/` + the skil
 - [x] Push monorepo to GitHub (`discernible-io/hermes-identyclaw`).
 - [x] Staging Nous plugin-catalog drafts in `plugin-catalog/` (auth 0.4.7 + presence 0.1.0 @ `3a45ad1`).
 - [ ] Open Nous PRs to merge `plugin-catalog/identyclaw-{auth,presence}.yaml`.
-- [x] Passport vs presence split: peer-install stays auth+a2a+webhooks; face agents use `identyclaw-presence-install`.
+- [x] Passport vs presence split: peer-install is auth+webhooks (A2A folded into webhooks); face agents use `identyclaw-presence-install`.
 - [ ] If extracting: pin versions, smoke-test enroll + peer A2A with OpenClaw.
 - [x] Draft / file Nous feature request (generic hooks above) → [PR #83805](https://github.com/NousResearch/hermes-agent/pull/83805).
 - [ ] After #83805 merges: drop redundant PATH / `docker_volumes` patches where upstream covers `bin/`.

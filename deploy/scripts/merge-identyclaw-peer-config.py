@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Merge IdentyClaw peer plugin enablement into Hermes config.yaml.
 
-Path A (2026-12): identyclaw-a2a runs beside bundled platforms/a2a — no
-tools.override, do not disable platforms/a2a for Passport.
+Catalog Path (2026-12): Passport A2A registers from identyclaw-webhooks
+(packages/webhooks/a2a). Do not also enable standalone identyclaw-a2a — that
+double-registers platform identyclaw_a2a and breaks inbound peer A2A.
+
+Path A inbound: platforms.identyclaw_a2a beside bundled platforms/a2a (core
+listener stays disabled so A2A_PORT is free). No tools.override.
 
 Never append a second top-level plugins:/platforms: block — YAML last-wins
 would wipe Telegram/webhook settings.
@@ -17,12 +21,29 @@ try:
     import yaml
 except ImportError:
     print(
-        "pyyaml missing — enable identyclaw-auth + identyclaw-a2a + identyclaw-webhooks in config.yaml manually",
+        "pyyaml missing — enable identyclaw-auth + identyclaw-webhooks in config.yaml manually",
         file=sys.stderr,
     )
     raise SystemExit(0)
 
 MARKER = "# identyclaw-peer (managed by hermes.sh identyclaw-peer-install)"
+# Outbound toolsets registered by the consolidated webhooks plugin.
+PEER_TOOLSETS = ("identyclaw_a2a", "identyclaw_hooks")
+MESSAGING_PLATFORMS = (
+    "cli",
+    "telegram",
+    "discord",
+    "whatsapp",
+    "slack",
+    "signal",
+    "homeassistant",
+    "qqbot",
+    "yuanbao",
+    "teams",
+    "google_chat",
+    "a2a",
+    "identyclaw_a2a",
+)
 
 
 def first_mapping_block(src: str, key: str):
@@ -67,10 +88,11 @@ def main() -> int:
     if not isinstance(enabled, list):
         enabled = []
         plugins["enabled"] = enabled
-    # Drop legacy install-dir id (yaml name a2a-platform hits bundled platforms/a2a).
-    while "a2a-platform" in enabled:
-        enabled.remove("a2a-platform")
-    for name in ("identyclaw-auth", "identyclaw-a2a", "identyclaw-webhooks"):
+    # Drop legacy install-dir id and standalone A2A (folded into webhooks).
+    for stale in ("a2a-platform", "identyclaw-a2a"):
+        while stale in enabled:
+            enabled.remove(stale)
+    for name in ("identyclaw-auth", "identyclaw-webhooks"):
         if name not in enabled:
             enabled.append(name)
 
@@ -89,6 +111,8 @@ def main() -> int:
             continue
         if s not in cleaned:
             cleaned.append(s)
+    if "identyclaw-a2a" not in cleaned:
+        cleaned.append("identyclaw-a2a")
     plugins["disabled"] = cleaned
 
     entries = plugins.setdefault("entries", {})
@@ -96,7 +120,7 @@ def main() -> int:
         entries = {}
         plugins["entries"] = entries
     entries.pop("a2a-platform", None)
-    for plug_id in ("identyclaw-auth", "identyclaw-a2a", "identyclaw-webhooks"):
+    for plug_id in ("identyclaw-auth", "identyclaw-webhooks"):
         entry = entries.setdefault(plug_id, {})
         if not isinstance(entry, dict):
             entry = {}
@@ -113,6 +137,12 @@ def main() -> int:
                 entry.pop("granted_capabilities", None)
         else:
             entry.pop("granted_capabilities", None)
+    # Standalone A2A must stay off when webhooks owns Passport A2A.
+    stale_a2a = entries.get("identyclaw-a2a")
+    if isinstance(stale_a2a, dict):
+        stale_a2a["enabled"] = False
+    elif "identyclaw-a2a" in entries:
+        entries["identyclaw-a2a"] = {"enabled": False}
 
     platforms = data.setdefault("platforms", {})
     if not isinstance(platforms, dict):
@@ -136,13 +166,31 @@ def main() -> int:
         platforms["identyclaw_hooks"] = ih
     ih["enabled"] = True
 
+    platform_toolsets = data.setdefault("platform_toolsets", {})
+    if not isinstance(platform_toolsets, dict):
+        platform_toolsets = {}
+        data["platform_toolsets"] = platform_toolsets
+    for plat in MESSAGING_PLATFORMS:
+        tools = platform_toolsets.get(plat)
+        if tools is None:
+            if plat in {"cli", "a2a", "identyclaw_a2a"}:
+                tools = []
+                platform_toolsets[plat] = tools
+            else:
+                continue
+        if not isinstance(tools, list):
+            continue
+        for toolset in PEER_TOOLSETS:
+            if toolset not in tools:
+                tools.append(toolset)
+
     out = yaml.safe_dump(data, sort_keys=False, default_flow_style=False)
     if MARKER not in out:
         out = out.rstrip() + f"\n\n{MARKER}\n"
     if not out.endswith("\n"):
         out += "\n"
     cfg.write_text(out)
-    print(f"Merged identyclaw-peer Path A plugin enablement into {cfg}")
+    print(f"Merged identyclaw-peer enablement (auth+webhooks, A2A via webhooks) into {cfg}")
     return 0
 
 

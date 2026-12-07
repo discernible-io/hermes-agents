@@ -19,7 +19,7 @@
 #   ./hermes.sh idcp-setup     # Resume Passport: auto enroll → purchase → session
 #   ./hermes.sh idcp-install   # IdentyClaw helper + skill into app dir
 #   ./hermes.sh idcp <cmd…>    # ensure_session | create_hola | …
-#   ./hermes.sh identyclaw-peer-install     # Passport peer: auth + a2a + webhooks (no presence)
+#   ./hermes.sh identyclaw-peer-install     # Passport peer: auth + webhooks (A2A folded in; no presence)
 #   ./hermes.sh identyclaw-presence-install # optional LiveKit/Anam face (auth + presence)
 #   ./hermes.sh identyclaw-auth-start       # start localhost auth sidecar on host
 #   ./hermes.sh identyclaw-auth-stop
@@ -1110,16 +1110,16 @@ cmd_idcp_install() {
   fi
 }
 
-# Opt-in Passport peer stack: overlay A2A + RODiT /hooks/* + auth sidecar (does not replace HMAC webhooks).
+# Opt-in Passport peer stack: auth + consolidated webhooks (RODiT /hooks/* + Passport A2A).
+# Does not replace HMAC webhooks. Standalone identyclaw-a2a is removed — A2A lives under webhooks/a2a.
 # App dir is often owned by container UID 10000 while the gateway runs — write via podman unshare then.
 cmd_identyclaw_peer_install() {
   ensure_app_layout
   ensure_idcp_layout
   load_env
-  local app pkg_auth pkg_a2a pkg_hooks plugins_dir
+  local app pkg_auth pkg_hooks plugins_dir
   app="$(hermes_app_dir)"
   pkg_auth="$(identyclaw_auth_pkg)"
-  pkg_a2a="$(identyclaw_a2a_pkg)"
   pkg_hooks="$(identyclaw_webhooks_pkg)"
   plugins_dir="${app}/plugins"
 
@@ -1127,22 +1127,27 @@ cmd_identyclaw_peer_install() {
     echo "node + npm required for IdentyClaw peer stack" >&2
     exit 1
   fi
-  [[ -d "$pkg_auth" && -d "$pkg_a2a" && -d "$pkg_hooks" ]] || {
+  [[ -d "$pkg_auth" && -d "$pkg_hooks" ]] || {
     echo "missing IdentyClaw plugin checkouts:" >&2
     echo "  auth     → ${pkg_auth}" >&2
-    echo "  a2a      → ${pkg_a2a}" >&2
     echo "  webhooks → ${pkg_hooks}" >&2
-    echo "Clone them next to hermes-agents, or set IDENTYCLAW_AUTH_DIR / IDENTYCLAW_A2A_DIR / IDENTYCLAW_WEBHOOKS_DIR." >&2
+    echo "Clone hermes-identyclaw next to hermes-agents (packages/auth + packages/webhooks)," >&2
+    echo "or set IDENTYCLAW_AUTH_DIR / IDENTYCLAW_WEBHOOKS_DIR / IDENTYCLAW_MONOREPO_DIR." >&2
     exit 1
   }
+  if [[ ! -d "${pkg_hooks}/a2a" ]]; then
+    echo "webhooks package missing vendored A2A at ${pkg_hooks}/a2a" >&2
+    echo "Run scripts/sync-a2a-into-webhooks.sh in hermes-identyclaw, or pull a newer checkout." >&2
+    exit 1
+  fi
 
   _idcp_install_core
   echo "Installing auth package deps in ${pkg_auth} ..."
   (cd "$pkg_auth" && npm install --omit=dev)
 
   # Host cannot mkdir/cp into a 0700 tree owned by the running gateway — use userns root.
-  # Plugin install dirs must match yaml ids (identyclaw-auth / identyclaw-a2a /
-  # identyclaw-webhooks). Legacy a2a-platform/ is removed so it cannot shadow.
+  # Plugin dirs: identyclaw-auth + identyclaw-webhooks. Remove standalone identyclaw-a2a /
+  # legacy a2a-platform so they cannot double-register platform identyclaw_a2a.
   if [[ ! -w "$app" ]]; then
     if ! command -v podman >/dev/null 2>&1; then
       echo "App dir ${app} is not writable (gateway owns it) and podman is missing." >&2
@@ -1155,22 +1160,18 @@ cmd_identyclaw_peer_install() {
       mkdir -p $(printf '%q' "$app/plugins") $(printf '%q' "$app/bin") \
         $(printf '%q' "$app/run") $(printf '%q' "$app/logs")
       rm -rf $(printf '%q' "$app/plugins/a2a-platform") \
+        $(printf '%q' "$app/plugins/identyclaw-a2a") \
         $(printf '%q' "$app/plugins/identyclaw-auth") \
-        $(printf '%q' "$app/plugins/identyclaw-a2a") \
         $(printf '%q' "$app/plugins/identyclaw-webhooks")
-      # Auth: Python plugin + Node tree (node_modules from host npm ci); skip .git.
       mkdir -p $(printf '%q' "$app/plugins/identyclaw-auth") \
-        $(printf '%q' "$app/plugins/identyclaw-a2a") \
         $(printf '%q' "$app/plugins/identyclaw-webhooks")
       cp -a $(printf '%q' "$pkg_auth")/. $(printf '%q' "$app/plugins/identyclaw-auth/")
-      cp -a $(printf '%q' "$pkg_a2a")/. $(printf '%q' "$app/plugins/identyclaw-a2a/")
       cp -a $(printf '%q' "$pkg_hooks")/. $(printf '%q' "$app/plugins/identyclaw-webhooks/")
       rm -rf $(printf '%q' "$app/plugins/identyclaw-auth/.git") \
-        $(printf '%q' "$app/plugins/identyclaw-a2a/.git") \
         $(printf '%q' "$app/plugins/identyclaw-webhooks/.git") \
         $(printf '%q' "$app/plugins/identyclaw-auth/__pycache__") \
-        $(printf '%q' "$app/plugins/identyclaw-a2a/__pycache__") \
-        $(printf '%q' "$app/plugins/identyclaw-webhooks/__pycache__")
+        $(printf '%q' "$app/plugins/identyclaw-webhooks/__pycache__") \
+        $(printf '%q' "$app/plugins/identyclaw-webhooks/a2a/__pycache__")
     "
     podman unshare touch "${app}/.identyclaw-peer-enabled"
     # Keep hermes ownership on new files when the tree is UID 10000.
@@ -1179,28 +1180,24 @@ cmd_identyclaw_peer_install() {
       owner=\$(stat -c '%u' \"\$app\" 2>/dev/null || echo 10000)
       chown -R \"\$owner:\$owner\" \
         \"\$app/plugins/identyclaw-auth\" \
-        \"\$app/plugins/identyclaw-a2a\" \
         \"\$app/plugins/identyclaw-webhooks\" \
         \"\$app/.identyclaw-peer-enabled\" 2>/dev/null || true
     "
   else
     mkdir -p "$plugins_dir" "$app/bin"
     rm -rf "${plugins_dir}/a2a-platform" \
-      "${plugins_dir}/identyclaw-auth" \
       "${plugins_dir}/identyclaw-a2a" \
+      "${plugins_dir}/identyclaw-auth" \
       "${plugins_dir}/identyclaw-webhooks"
     mkdir -p "${plugins_dir}/identyclaw-auth" \
-      "${plugins_dir}/identyclaw-a2a" \
       "${plugins_dir}/identyclaw-webhooks"
     cp -a "$pkg_auth"/. "${plugins_dir}/identyclaw-auth/"
-    cp -a "$pkg_a2a"/. "${plugins_dir}/identyclaw-a2a/"
     cp -a "$pkg_hooks"/. "${plugins_dir}/identyclaw-webhooks/"
     rm -rf "${plugins_dir}/identyclaw-auth/.git" \
-      "${plugins_dir}/identyclaw-a2a/.git" \
       "${plugins_dir}/identyclaw-webhooks/.git" \
       "${plugins_dir}/identyclaw-auth/__pycache__" \
-      "${plugins_dir}/identyclaw-a2a/__pycache__" \
-      "${plugins_dir}/identyclaw-webhooks/__pycache__"
+      "${plugins_dir}/identyclaw-webhooks/__pycache__" \
+      "${plugins_dir}/identyclaw-webhooks/a2a/__pycache__"
     touch "${app}/.identyclaw-peer-enabled"
   fi
   # Refresh container-safe /opt/idcp wrappers (never bake a host packages path).
@@ -1256,7 +1253,8 @@ cmd_identyclaw_peer_install() {
 
   echo ""
   echo "IdentyClaw peer stack installed (opt-in)."
-  echo "  Plugins → ${plugins_dir}/identyclaw-auth , identyclaw-a2a , identyclaw-webhooks"
+  echo "  Plugins → ${plugins_dir}/identyclaw-auth , identyclaw-webhooks (A2A under webhooks/a2a)"
+  echo "  Removed → standalone identyclaw-a2a (catalog consolidation — avoid double register)"
   echo "  Flag    → ${app}/.identyclaw-peer-enabled"
   if container_is_running "${HERMES_CONTAINER:-hermes}"; then
     echo ""

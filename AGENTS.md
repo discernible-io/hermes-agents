@@ -16,8 +16,8 @@ This repo only ships installer/operator scripts, catalog drafts, and examples
 
 | Capability | Catalog / plugin | When |
 |------------|------------------|------|
-| **Passport core** | `identyclaw-auth` (`packages/auth` ≥ 0.4.7) | Always for IdentyClaw identity |
-| **Peer stack** | `identyclaw-auth` + `identyclaw-webhooks` + `identyclaw-a2a` | A2A + RODiT `/hooks/*` |
+| **Passport core** | `identyclaw-auth` (`packages/auth` ≥ 0.4.8) | Always for IdentyClaw identity |
+| **Peer stack** | `identyclaw-auth` + `identyclaw-webhooks` (≥ 0.3.0) | RODiT `/hooks/*` **and** Passport A2A (A2A is folded into webhooks — do **not** also enable standalone `identyclaw-a2a`) |
 | **Agent presence** | `identyclaw-auth` + `identyclaw-presence` | LiveKit/Anam face **and/or** Recall.ai Zoom/Teams/Meet join |
 
 Presence was removed from auth. QR/MFSK codecs stay in auth (**Face ≠ proof**).
@@ -75,7 +75,7 @@ Real `start|stop|speak|status` waits on livekitworker-idc **TODO item 14** and
 ### Catalog drafts
 
 Staging YAMLs for Nous submission: [`plugin-catalog/`](plugin-catalog/)
-(pinned SHA `1d1ff1de406b6b7cf185d2e7c8ef4e211d7ca094`, presence **0.1.1**).
+(re-pin target SHA `967e9161576a9d373120cb810e13c4484aa00076` — auth **0.4.8**, webhooks **0.3.0**, presence **0.1.1**).
 
 ### deploy/idcp
 
