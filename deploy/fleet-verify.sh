@@ -25,11 +25,19 @@ for island in $ISLANDS; do
     else
         fail "$island: no recent a2a connect in agent.log"
     fi
-    if timeout 240 podman exec "$island" bash "$PROBE_PATH" > /tmp/fv-probe-$island.log 2>&1; then
-        pass "$island: probe $(tail -1 /tmp/fv-probe-$island.log)"
+    probe=""
+    for pp in /opt/data/a2a-probe.sh /opt/data/bin/a2a-probe.sh; do
+        podman exec "$island" test -f "$pp" 2>/dev/null && { probe="$pp"; break; }
+    done
+    if [ -n "$probe" ]; then
+        if timeout 240 podman exec "$island" bash "$probe" > /tmp/fv-probe-$island.log 2>&1; then
+            pass "$island: probe $(tail -1 /tmp/fv-probe-$island.log)"
+        else
+            fails=$((fails+1))
+            say "FAIL  $island: probe exit $? — $(tail -2 /tmp/fv-probe-$island.log | tr '\n' ' ' | cut -c1-160)"
+        fi
     else
-        fails=$((fails+1))
-        say "FAIL  $island: probe exit $? — $(tail -2 /tmp/fv-probe-$island.log | tr '\n' ' ' | cut -c1-160)"
+        fail "$island: no a2a-probe.sh found (expected /opt/data/a2a-probe.sh or /opt/data/bin/a2a-probe.sh)"
     fi
 done
 
