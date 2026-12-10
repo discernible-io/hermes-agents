@@ -82,3 +82,29 @@ Staging YAMLs for Nous submission: [`plugin-catalog/`](plugin-catalog/)
 Symlink to `hermes-identyclaw/packages/auth` only. Do **not** vendor presence
 under `deploy/`. Relative README links such as `../presence` resolve inside the
 monorepo (`packages/presence`), not under `deploy/presence`.
+
+## Repo topology + upstream sync (2026-12-10 consolidation)
+
+- `main` = **pure mirror** of upstream (NousResearch/hermes-agent); it tracks
+  `upstream/main`, and the upstream remote fetches ONLY main
+  (`remote.upstream.fetch = +refs/heads/main:refs/remotes/upstream/main`).
+- `fleet/identyclaw` = **the canonical fork line** — full upstream + this deploy
+  layer + catalog pins current with the running fleet (auth 0.4.9,
+  webhooks 0.3.2, presence 0.1.3) + the podman fixes (octal COPY --chmod;
+  catalog tree-fallback). The only branch to work on.
+- Sync: `deploy/sync-upstream.sh` — fetch → merge into fleet/identyclaw →
+  auto-resolves the three known localized conflicts (AGENTS.md, README.md,
+  .gitignore: upstream + re-injected fleet blocks) and aborts loudly on any
+  conflict outside that set. Sync small and often; rollout is separate and
+  operator-gated.
+- Rollout: `deploy/rollout-image.sh --capture` (once, on the RUNNING fleet)
+  then `deploy/rollout-image.sh` (build → recreate per island → verify).
+  `deploy/recreate-gateway.sh <name> <image>` recreates one container from the
+  captured inspect and preserves pod membership, env, binds and the
+  image-then-Cmd argument order. Verify anything with `deploy/fleet-verify.sh`
+  (exit code = failures).
+- Recreate lessons, each of which cost an outage on 2026-12-10: pod members
+  MUST rejoin via `--pod` (`--network container:` is invalid for them); the
+  image argument goes BEFORE the Cmd args; tar deploys extract under the
+  SOURCE dir name — rename before restarting anything; a self-built image
+  without git-provenance stamps as `vunknown`.

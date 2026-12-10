@@ -377,3 +377,4 @@ infografico/
 # PM lockfile advisory lock; kept in place so waiting writers share its inode
 /pm/.lock.json.lock
 apps/desktop/.dist-build*
+deploy/fleet-inspect.json
