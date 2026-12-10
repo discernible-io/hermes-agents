@@ -1,31 +1,44 @@
-# Staging draft for NousResearch/hermes-agent plugin-catalog/
-# Source: discernible-io/hermes-identyclaw @ 3a45ad1 (packages/auth ≥ 0.4.7)
 name: identyclaw-auth
 title: IdentyClaw Auth
 repo: https://github.com/discernible-io/hermes-identyclaw
-sha: 3a45ad1bcc11a2ac791f3cb7820eed41b8abbd1a
+sha: 519c1beec4a5dbf1731ae6bcd2c1a3eb7056ac7f
 subdir: packages/auth
-version: "0.4.7"
+version: "0.4.9"
 description: >-
-  IdentyClaw Passport core for Hermes: NEAR enroll, host/federated JWT, HOLA,
-  filesign, QR/MFSK channel codecs, and a localhost RODiT auth sidecar used by
-  peer packages identyclaw-webhooks and identyclaw-a2a. Disclosure — Node ≥22.19
-  via `hermes identyclaw install-deps` (npm ci in the plugin directory); may
-  create NEAR credentials under $HERMES_HOME/secrets/near-credentials/ and cache
-  JWTs / sidecar token under $HERMES_HOME/secrets/identyclaw/; HTTPS to
-  api.identyclaw.com + NEAR RPC (private keys never leave the host); optional
-  on_session_start may spawn the Node sidecar on 127.0.0.1:9910 only when
-  IDENTYCLAW_SIDECAR_AUTOSTART=true (default off); non-health sidecar routes
-  require a per-install bearer token; Passport mint is human checkout at
-  purchase.identyclaw.com; QR/MFSK stay here (Face ≠ proof); optional LiveKit/Anam
-  agent-face is a separate catalog plugin identyclaw-presence — core Passport
-  does not require it; no Anam/LiveKit secrets; no telemetry. Peer packages
-  (same monorepo): webhooks, a2a, and optional presence.
+  Passport identity for Hermes: enroll a NEAR account, host-login JWT sessions,
+  HOLA peer handshake, thin QR/MFSK encode-decode channel tools (@rodit/hola-*),
+  and detached file hash/sign/verify (identyclaw.filesign.v1) including API
+  quorum timestamps (holanonce16ts / filesign sign-hash) and WITNESS packages.
+  Bundles the identyclaw skill, hermes identyclaw CLI, and a localhost Node
+  RODiT sidecar used by peer packages in the same monorepo: identyclaw-webhooks
+  (signed /hooks/* + Passport A2A beside core), and optional identyclaw-presence
+  (LiveKit/Anam agent-face / Recall meeting join; Face ≠ proof — not required
+  for Passport). Disclosure — after install run `hermes identyclaw install-deps`
+  (npm ci in the plugin directory; needs Node ≥22.19); may create one NEAR
+  implicit account under $HERMES_HOME/secrets/near-credentials/ and cache API
+  JWTs under $HERMES_HOME/secrets/identyclaw/; HTTPS calls to
+  https://api.identyclaw.com (login, holanonce, sign-hash, HOLA verify, filesign
+  api-pubkey/check-hmac, identity) and NEAR RPC via vendored clients; optional
+  session-start hook can spawn a Node sidecar on 127.0.0.1:9910 when NEAR
+  credentials exist and IDENTYCLAW_SIDECAR_AUTOSTART=true (default off); sidecar
+  non-health routes require a per-install bearer token under
+  secrets/identyclaw/sidecar-token (read via secret_scope then token file);
+  sidecar HTTP client refuses redirects; non-loopback IDENTYCLAW_AUTH_HOST needs
+  IDENTYCLAW_AUTH_HOST_ALLOW_NON_LOOPBACK=true; setup scripts do not rewrite
+  Hermes .env/config.yaml (NEAR path in plugin-state.json); verify tool `base`
+  is allowlisted (IDENTYCLAW_BASE_URL / IDENTYCLAW_ALLOWED_BASE_URLS); private
+  keys stay on the host and are never sent to the API; Passport mint is a human
+  checkout at purchase.identyclaw.com; no telemetry. No Anam/LiveKit/Recall
+  secrets — those stay on the worker host.
 maintainer: discernible-io
 tier: community
 category: tools
 docs_url: https://github.com/discernible-io/hermes-identyclaw/tree/main/packages/auth
-known_issues: []
+readme: true
+platforms: []
+known_issues:
+  - Peer package identyclaw-webhooks requires this plugin enabled and `hermes identyclaw sidecar start`.
+  - Optional LiveKit/Anam/Recall presence is a separate catalog plugin (`identyclaw-presence`); core Passport does not require it.
 capabilities:
   provides_tools:
     - identyclaw_enroll
