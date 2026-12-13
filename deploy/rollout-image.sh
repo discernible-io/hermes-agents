@@ -47,7 +47,10 @@ for island in $ISLANDS; do
     deploy/recreate-gateway.sh "$island" "$TAG"
     sleep 20
     st=$(podman ps --format '{{.Names}} {{.Status}}' | awk -v n="$island" '$1==n{print $2, $3}')
-    [ "${st:-}" = "Up" ] || { echo "FAIL: $island not steady ($st) — check 'podman logs $island'; rollback: recreate with the previous image tag" >&2; exit 1; }
+    case "${st:-}" in
+        Up*) ;;
+        *) echo "FAIL: $island not steady ($st) — check 'podman logs $island'; rollback: recreate with the previous image tag" >&2; exit 1 ;;
+    esac
     ISLANDS="$island" deploy/fleet-verify.sh || { echo "FAIL: verification failed for $island — rollback before proceeding" >&2; exit 1; }
 done
 
