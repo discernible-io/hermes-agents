@@ -743,6 +743,11 @@ def load_catalog_live() -> list[PluginCatalogEntry]:
     a cache fetched before the bump must not re-install the old one (see :func:`_prefer_in_tree_entry`)."""
     merged = entries_from_live_payload(_catalog_payload())
     if merged is not None:
+        # Fork/community additions that exist only in the in-tree catalog stay
+        # installable while the live catalog is reachable; name collisions keep
+        # the live/newer pin (see _prefer_in_tree_entry).
+        live_names = {e.name for e in merged}
+        merged.extend(e for e in load_catalog() if e.name not in live_names)
         return merged
     return [dataclasses.replace(e, shipped_fallback=True) for e in load_catalog()]
 
