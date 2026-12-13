@@ -18,7 +18,9 @@ cmd = ["podman", "run", "-d", "--name", name,
        "--restart", c["HostConfig"]["RestartPolicy"]["Name"] or "no"]
 for e in c["Config"].get("Env") or []:
     k = e.split("=", 1)[0]
-    if k not in ("PATH", "HOME", "HOSTNAME", "container"):
+    # Keep PATH from the captured inspect so fleet wrappers under /opt/data/bin
+    # (idcp, etc.) stay resolvable. Skip only the host-identity env keys.
+    if k not in ("HOME", "HOSTNAME", "container"):
         cmd += ["-e", e]
 for m in c.get("Mounts") or []:
     if m.get("Type") == "volume":

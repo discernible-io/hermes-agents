@@ -4,9 +4,11 @@
 # Env overrides: ISLANDS ("hermes hermes-cornelius"), INGRESS ("8443 9088"),
 #                PROBE_PATH (default /opt/data/a2a-probe.sh inside each island)
 set -u
-ISLANDS="${ISLANDS:-hermes hermes-cornelius}"
-INGRESS="${INGRESS:-8443 9088}"
+ISLANDS="${ISLANDS:-hermes hermes-trimegisto}"
+INGRESS="${INGRESS:-8443}"
 PROBE_PATH="${PROBE_PATH:-/opt/data/a2a-probe.sh}"
+# Hairpin skip for same-host public peers (hermes.dihola.io / concierge on this box).
+HOST_PUBLIC_IP="${HOST_PUBLIC_IP:-$(curl -4 -fsS --max-time 5 ifconfig.me 2>/dev/null || true)}"
 
 fails=0
 say() { printf '%s\n' "$*"; }
@@ -30,11 +32,15 @@ for island in $ISLANDS; do
         podman exec "$island" test -f "$pp" 2>/dev/null && { probe="$pp"; break; }
     done
     if [ -n "$probe" ]; then
-        if timeout 240 podman exec "$island" bash "$probe" > /tmp/fv-probe-$island.log 2>&1; then
+        # Preserve captured PATH (idcp wrappers) and pass HOST_PUBLIC_IP for hairpin skips.
+        if timeout 240 podman exec \
+            ${HOST_PUBLIC_IP:+-e HOST_PUBLIC_IP="$HOST_PUBLIC_IP"} \
+            "$island" bash "$probe" > /tmp/fv-probe-$island.log 2>&1; then
             pass "$island: probe $(tail -1 /tmp/fv-probe-$island.log)"
         else
+            rc=$?
             fails=$((fails+1))
-            say "FAIL  $island: probe exit $? — $(tail -2 /tmp/fv-probe-$island.log | tr '\n' ' ' | cut -c1-160)"
+            say "FAIL  $island: probe exit $rc — $(tail -2 /tmp/fv-probe-$island.log | tr '\n' ' ' | cut -c1-160)"
         fi
     else
         fail "$island: no a2a-probe.sh found (expected /opt/data/a2a-probe.sh or /opt/data/bin/a2a-probe.sh)"

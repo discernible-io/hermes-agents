@@ -101,6 +101,10 @@ PY
     echo "Known conflicts auto-resolved; merge committed."
 fi
 
-git push origin "$BRANCH"
-echo "fleet/identyclaw pushed. Rollout is SEPARATE and operator-gated:"
+if [ "$PUSH" -eq 1 ]; then
+    git push origin "$BRANCH"
+    echo "fleet/identyclaw pushed. Rollout is SEPARATE and operator-gated:"
+else
+    echo "Skipped push (--no-push). Rollout is SEPARATE and operator-gated:"
+fi
 echo "  deploy/rollout-image.sh   (build + recreate islands + verify)"
