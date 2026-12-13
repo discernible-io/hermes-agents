@@ -1,10 +1,10 @@
 # Hermes Agent
 
-> **IdentyClaw fleet operators:** the rootless-podman deployment layer (gateway
-> islands, presence, mail, this repo's `deploy/` scripts) is documented in
-> [`deploy/README.md`](deploy/README.md); Passport plugins live in the
-> [hermes-identyclaw](https://github.com/discernible-io/hermes-identyclaw) monorepo
-> (catalog `subdir` pins).
+> **IdentyClaw fleet operators:** this checkout is **IdentyClaw Fleet Hermes**
+> (branch `fleet/identyclaw` = mainstream Hermes + fleet layer). Local **`main`** mirrors
+> upstream only; operate on the fleet line. Podman ops: [`deploy/README.md`](deploy/README.md).
+> Passport code: [hermes-identyclaw](https://github.com/discernible-io/hermes-identyclaw)
+> (**IdentyClaw packages**, catalog `subdir` pins). Glossary: `deploy/AGENTS.md`.
 <p align="center">
   <img src="assets/banner.png" alt="Hermes Agent" width="100%">
 </p>

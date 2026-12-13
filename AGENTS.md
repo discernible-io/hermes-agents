@@ -1,8 +1,9 @@
 # Hermes Agent - Development Guide
 
-> **Fleet deployment note (dedalo43):** this checkout carries the IdentyClaw fleet
-> operator layer. Machine config/secrets live in `../hermes-agents-app/`, never here.
-> Working in `deploy/`? Read `deploy/AGENTS.md` (podman fleet ops, presence, ports) —
+> **Fleet deployment note (dedalo43):** **IdentyClaw Fleet Hermes** — branch
+> `fleet/identyclaw` (upstream + operator layer); `main` = upstream mirror only.
+> Machine config/secrets live in `../hermes-agents-app/`, never here.
+> Working in `deploy/`? Read `deploy/AGENTS.md` (naming, podman fleet ops, ports) —
 > it loads automatically from that directory.
 
 This root file is a hub: what applies everywhere, then a routing table. Each area's `AGENTS.md`

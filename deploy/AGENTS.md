@@ -12,6 +12,23 @@ This repo only ships installer/operator scripts, catalog drafts, and examples
 | File secrets (NEAR, sidecar token) | `hermes-agents-app/secrets/` or `homes/<id>/secrets/` |
 | Hermes config | `hermes-agents-app/config.yaml` or `homes/<id>/config.yaml` |
 
+## Naming (glossary)
+
+Stable labels for git refs — no branch renames.
+
+| Role | Git / remote | Name |
+|------|----------------|------|
+| **Mainstream** | `upstream` → NousResearch/hermes-agent **`main`**; local **`main`** = read-only mirror | **Mainstream Hermes** (stock Hermes) |
+| **Fork line** | `origin` → discernible-io/hermes-agents **`fleet/identyclaw`** | **IdentyClaw Fleet Hermes** |
+| **Passport plugins** | discernible-io/**hermes-identyclaw** (separate repo) | **IdentyClaw packages** (not a Hermes core fork) |
+
+Shorthand: **Fleet line** = `fleet/identyclaw` (the branch you sync, build, and roll out);
+**mirror** = `main`. Fleet Hermes is mainstream Hermes plus this operator layer (`deploy/`,
+catalog pins) — not a separate Hermes core fork.
+
+Outsiders: we track **Mainstream Hermes** on `main` and ship **IdentyClaw Fleet Hermes** on
+`fleet/identyclaw`.
+
 ## Passport core vs optional presence
 
 | Capability | Catalog / plugin | When |
