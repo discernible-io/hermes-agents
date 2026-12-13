@@ -75,7 +75,7 @@ Real `start|stop|speak|status` waits on livekitworker-idc **TODO item 14** and
 ### Catalog drafts
 
 Staging YAMLs for Nous submission: [`plugin-catalog/`](plugin-catalog/)
-(re-pin target SHA `967e9161576a9d373120cb810e13c4484aa00076` — auth **0.4.8**, webhooks **0.3.0**, presence **0.1.1**).
+(re-pin target SHA `627dec354e15d7d1cb7b77cd4aa87b041ec14d4e` — auth **0.4.12**, webhooks **0.3.3**, presence **0.1.4**).
 
 ### deploy/idcp
 
@@ -89,8 +89,8 @@ monorepo (`packages/presence`), not under `deploy/presence`.
   `upstream/main`, and the upstream remote fetches ONLY main
   (`remote.upstream.fetch = +refs/heads/main:refs/remotes/upstream/main`).
 - `fleet/identyclaw` = **the canonical fork line** — full upstream + this deploy
-  layer + catalog pins current with the running fleet (auth 0.4.9,
-  webhooks 0.3.2, presence 0.1.3) + the podman fixes (octal COPY --chmod;
+  layer + catalog pins current with the running fleet (auth 0.4.12,
+  webhooks 0.3.3, presence 0.1.4 @ monorepo `627dec3`) + podman fixes (octal COPY --chmod;
   catalog tree-fallback). The only branch to work on.
 - Sync: `deploy/sync-upstream.sh` — fetch → merge into fleet/identyclaw →
   auto-resolves the three known localized conflicts (AGENTS.md, README.md,
