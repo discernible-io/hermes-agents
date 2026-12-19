@@ -325,6 +325,9 @@ start_identyclaw_auth_container() {
     -e "IDENTYCLAW_NEAR_CONTRACT_ID=${IDENTYCLAW_NEAR_CONTRACT_ID:-genaaaa-identyclaw-com.near}"
     -e "NEAR_CONTRACT_ID=${IDENTYCLAW_NEAR_CONTRACT_ID:-genaaaa-identyclaw-com.near}"
   )
+  # Host-API allowlist for the sidecar's RoditClient (lives in env.local, not .env).
+  [[ -n "${IDENTYCLAW_BASE_URL:-}" ]] && args+=(-e "IDENTYCLAW_BASE_URL=${IDENTYCLAW_BASE_URL}")
+  [[ -n "${IDENTYCLAW_ALLOWED_BASE_URLS:-}" ]] && args+=(-e "IDENTYCLAW_ALLOWED_BASE_URLS=${IDENTYCLAW_ALLOWED_BASE_URLS}")
   if [[ -n "$cred" ]]; then
     args+=(-e "NEAR_CREDENTIALS_FILE_PATH=${cred}" -e "CREDENTIALS_FILE_PATH=${cred}" -e "RODIT_NEAR_CREDENTIALS_SOURCE=file")
   fi
