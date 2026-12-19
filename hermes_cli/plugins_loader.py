@@ -25,7 +25,9 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Mapping, Optional, 
 from hermes_constants import get_hermes_home, reset_hermes_home_override, set_hermes_home_override
 from registration_lifecycle import replacement_coordinator
 from hermes_cli.plugins_discovery import ENTRY_POINTS_GROUP, _select_entry_point_group
-from hermes_cli.plugins_manifest import PluginManifest, manifest_key, portable_mcp_server_name, validate_config_schema
+from hermes_cli.plugins_manifest import (
+    PluginManifest, manifest_key, parse_manifest_file, portable_mcp_server_name, validate_config_schema,
+)
 from hermes_cli.plugins_state import _plugin_settings_entry
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -151,6 +153,25 @@ def run_with_load_deadline(plugin_key: str, ctx: PluginContext, fn: Callable[[],
     if failure:
         raise failure[0]
     return outcome[0]
+
+
+@contextmanager
+def _plugin_import_bytecode_cache():
+    """Let plugin imports write ``__pycache__`` even under ``PYTHONDONTWRITEBYTECODE=1``.
+
+    The image pins PYTHONDONTWRITEBYTECODE=1 to keep the baked tree pristine,
+    which made every CLI invocation re-compile plugin sources (~1.4s per
+    dispatch, measured 2026-12-19). Plugin homes are writable and Python
+    validates ``.pyc`` by source mtime+size, so caching there is safe: an
+    edited plugin recompiles automatically, and unwritable locations (bundled
+    image layers, read-only mounts) skip the write silently.
+    """
+    prev = sys.dont_write_bytecode
+    sys.dont_write_bytecode = False
+    try:
+        yield
+    finally:
+        sys.dont_write_bytecode = prev
 
 
 def _evict_modules(module_name: str) -> None:
@@ -760,7 +781,9 @@ class PluginLoaderMixin:
             return True
 
         try:
-            if run_with_load_deadline(plugin_key, ctx, _import_and_register):
+            with _plugin_import_bytecode_cache():
+                registered = run_with_load_deadline(plugin_key, ctx, _import_and_register)
+            if registered:
                 self._attribute_registrations(loaded, plugin_key, registration_start)
                 self._publish_staged_registrations(ctx)
                 loaded.enabled = True
@@ -1016,14 +1039,28 @@ class PluginLoaderMixin:
         with self._discovery_lock, _plugin_home_scope(self.owner_home):
             if command_name in self._cli_commands:
                 return True
-            winners = resolve_manifest_winners(collect_cli_manifests())
-            target = winners.get(owner.plugin_key)
-            if target is None:
-                return False
+            # Fast path: the stat-cached CLI index already resolved the winner
+            # (and its manifest file) for this command — parse ONLY that
+            # manifest instead of re-collecting every plugin (~1s of ruamel
+            # per dispatch, measured 2026-12-19). The index signature is
+            # stat-verified before we get here, so the file is fresh.
+            target = self._owner_manifest_fast_path(owner)
+            winners = None
+            if target is None or target.requires_plugins:
+                # No fast path (portable/entry-point/mismatch), or dependency
+                # resolution needs the full winner set — pay the collect.
+                winners = resolve_manifest_winners(collect_cli_manifests())
+                target = winners.get(owner.plugin_key)
+                if target is None:
+                    return False
             disabled, enabled = _get_disabled_plugins(), _get_enabled_plugins()
-            keys = frozenset(winners)
+            keys = frozenset(winners) if winners is not None else frozenset({owner.plugin_key})
             pending = {owner.plugin_key: target}
-            by_name = {manifest.name: key for key, manifest in winners.items() if manifest.name}
+            by_name = (
+                {manifest.name: key for key, manifest in winners.items() if manifest.name}
+                if winners is not None
+                else {}
+            )
             for dep in target.requires_plugins:
                 dep_id = dep.get("id") if isinstance(dep, dict) else None
                 if not dep_id:
@@ -1057,3 +1094,31 @@ class PluginLoaderMixin:
                 )
                 return False
             return True
+
+    def _owner_manifest_fast_path(self, owner) -> Optional[PluginManifest]:
+        """Parse ONLY the owner's manifest — the stat-cached CLI index already resolved it.
+
+        Returns None whenever the fast path does not apply (portable or
+        entry-point plugins, a missing file, an identity mismatch) so the
+        caller pays the full collect instead. Category-prefixed keys
+        (``cat/name``) are restored from the stored ``plugin_key``: a
+        one-file parse cannot know the scan-time prefix.
+        """
+        if not owner.manifest_file or owner.source not in {"user", "project", "bundled"}:
+            return None
+        try:
+            mfile = Path(owner.manifest_file)
+            if not mfile.is_file():
+                return None
+            manifest = parse_manifest_file(mfile, mfile.parent, owner.source, "")
+        except Exception:
+            logger.debug("Owner fast-path parse failed for %s", owner.manifest_file, exc_info=True)
+            return None
+        if manifest is None or manifest.name != owner.plugin_name:
+            return None
+        if manifest_key(manifest) != owner.plugin_key:
+            try:
+                manifest.key = owner.plugin_key
+            except AttributeError:
+                return None  # a frozen manifest revision — the collect path stays correct
+        return manifest

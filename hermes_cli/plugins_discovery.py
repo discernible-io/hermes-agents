@@ -135,21 +135,34 @@ def plugin_tree_signature() -> tuple:
             frozenset(_get_disabled_plugins()))
 
 
-def scan_directory(
+@dataclass(frozen=True)
+class ManifestFileHit:
+    """One manifest file the traversal found (parse-free identity of a discovery hit)."""
+
+    manifest_file: Path
+    plugin_dir: Path
+    source: str
+    prefix: str
+    portable: bool = False
+
+
+def scan_directory_files(
     path: Path, source: str, *, skip_names: Optional[set[str]] = None, prefix: str = "", depth: int = 0
-) -> list[PluginManifest]:
-    """Read manifests under *path*: flat ``<root>/<name>/plugin.yaml`` (key ``name``) or category
-    ``<root>/<cat>/<name>/plugin.yaml`` (key ``cat/name``; a manifest-less directory recurses one level, depth
-    capped at two). *skip_names* ignores top-level names; portable ``plugin.json`` packages are accepted
-    alongside YAML manifests."""
-    manifests: list[PluginManifest] = []
+) -> list[ManifestFileHit]:
+    """Walk exactly what :func:`scan_directory` walks, but stop at the file: no parsing.
+
+    ``scan_directory`` delegates here, so the two can never drift: the stat-cheap
+    CLI-index signature is computed from this walk and only a signature miss pays
+    the ruamel parses.
+    """
+    hits: list[ManifestFileHit] = []
     if not path.is_dir():
-        return manifests
+        return hits
     try:
         children = sorted(path.iterdir())
     except OSError as exc:
         logger.warning("Skipping unreadable plugin directory %s: %s", path, exc)
-        return manifests
+        return hits
     for child in children:
         if is_skipped_plugin_dir(child.name):
             logger.debug("Skipping %s (dunder or foreign-harness manifest dir)", child)
@@ -168,20 +181,66 @@ def scan_directory(
             logger.warning("Skipping unreadable plugin directory %s: %s", child, exc)
             continue
         if manifest_file is not None:
-            manifest = parse_manifest_file(manifest_file, child, source, prefix)
-            if manifest is not None:
-                manifests.append(manifest)
+            hits.append(ManifestFileHit(manifest_file, child, source, prefix))
         elif has_portable:
-            try:
-                manifests.append(portable_plugin_manifest(child, source, prefix))
-            except Exception as exc:
-                logger.warning("Failed to parse %s: %s", portable_file, exc)
+            hits.append(ManifestFileHit(portable_file, child, source, prefix, portable=True))
         elif depth >= 1:
             logger.debug("Skipping %s (no plugin.yaml, depth cap reached)", child)
         else:
             sub_prefix = f"{prefix}/{child.name}" if prefix else child.name
-            manifests.extend(scan_directory(child, source, prefix=sub_prefix, depth=depth + 1))
+            hits.extend(scan_directory_files(child, source, prefix=sub_prefix, depth=depth + 1))
+    return hits
+
+
+def scan_directory(
+    path: Path, source: str, *, skip_names: Optional[set[str]] = None, prefix: str = "", depth: int = 0
+) -> list[PluginManifest]:
+    """Read manifests under *path*: flat ``<root>/<name>/plugin.yaml`` (key ``name``) or category
+    ``<root>/<cat>/<name>/plugin.yaml`` (key ``cat/name``; a manifest-less directory recurses one level, depth
+    capped at two). *skip_names* ignores top-level names; portable ``plugin.json`` packages are accepted
+    alongside YAML manifests."""
+    manifests: list[PluginManifest] = []
+    for hit in scan_directory_files(path, source, skip_names=skip_names, prefix=prefix, depth=depth):
+        if hit.portable:
+            try:
+                manifests.append(portable_plugin_manifest(hit.plugin_dir, hit.source, hit.prefix))
+            except Exception as exc:
+                logger.warning("Failed to parse %s: %s", hit.manifest_file, exc)
+        else:
+            manifest = parse_manifest_file(hit.manifest_file, hit.plugin_dir, hit.source, hit.prefix)
+            if manifest is not None:
+                manifests.append(manifest)
     return manifests
+
+
+def manifest_file_stamps(user_home: Optional[Path] = None) -> list[tuple]:
+    """Stat-cheap identity of every manifest file discovery would read — parse-free.
+
+    Mirrors :func:`collect_directory_manifests`'s three roots (bundled top-level
+    minus ``BUNDLED_OWN_DISCOVERY``, user ``plugins/``, project plugins when
+    enabled) so the CLI-index signature stays fresh on install/remove/edit
+    without a single YAML parse: ``(str(path), mtime_ns, size)`` per file.
+    """
+    from hermes_cli import plugins as _origin  # patched names resolve through the origin
+
+    stamps: list[tuple] = []
+
+    def _stamp_scan(directory: Path, source: str, skip_names: Optional[set[str]] = None) -> None:
+        for hit in scan_directory_files(directory, source, skip_names=skip_names):
+            try:
+                st = hit.manifest_file.stat()
+                stamps.append((str(hit.manifest_file), st.st_mtime_ns, st.st_size))
+            except OSError:
+                stamps.append((str(hit.manifest_file), None, None))
+
+    repo_plugins = _origin.get_bundled_plugins_dir()
+    _stamp_scan(repo_plugins, "bundled", set(BUNDLED_OWN_DISCOVERY))
+    user_dir = (user_home or get_hermes_home()) / "plugins"
+    _stamp_scan(user_dir, "user")
+    if _origin._env_enabled("HERMES_ENABLE_PROJECT_PLUGINS"):
+        project_dir = Path.cwd() / ".hermes" / "plugins"
+        _stamp_scan(project_dir, "project")
+    return stamps
 
 
 def collect_directory_manifests(user_home: Optional[Path] = None) -> list[PluginManifest]:

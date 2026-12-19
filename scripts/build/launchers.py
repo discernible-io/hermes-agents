@@ -73,6 +73,13 @@ export PYTHONPATH="$REPO:$SITE"
 # in launcher_wrapper.py). The -c bootstrap below runs addsitedir() on it.
 export HERMES_SITE="$SITE"
 export PYTHONPYCACHEPREFIX="${{PYTHONPYCACHEPREFIX:-${{XDG_CACHE_HOME:-$HOME/.cache}}/hermes-pycache}}"
+# The pycache prefix redirects bytecode away from the read-only baked tree, so
+# nothing needs PYTHONDONTWRITEBYTECODE here: keeping it (inherited from
+# images that pin it for pristine /opt trees) means the prefix cache is never
+# populated and EVERY invocation recompiles the import set (~1.5-2.3s, measured
+# 2026-12-19). The prefix is per-user, writable, and mtime+size validated —
+# writing there is safe; an edited source recompiles automatically.
+unset PYTHONDONTWRITEBYTECODE
 {extra}if [ "${{1-}}" = --run-module ]; then
     # The store launcher's switch (hermes_cli/_launchers.py): a macOS bundle's services run their
     # other modules (the launchd stderr wrapper) through this launcher. The name is checked before

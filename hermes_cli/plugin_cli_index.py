@@ -29,7 +29,7 @@ from hermes_cli.plugins_manifest import PluginManifest, manifest_key, normalize_
 
 logger = logging.getLogger("hermes_cli.plugins")
 
-_CACHE_VERSION = 1
+_CACHE_VERSION = 3
 _INDEX_CACHE: dict[str, "PluginCliIndex"] = {}
 
 
@@ -45,6 +45,10 @@ class PluginCliCommand:
     kind: str
     source: str
     path: Optional[str]
+    # The winning manifest's file (plugin.yaml|.yml) for directory plugins —
+    # lets dispatch parse ONLY the owner's manifest instead of re-collecting
+    # every plugin on each invocation. None for entry-point/portable plugins.
+    manifest_file: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -78,6 +82,48 @@ def _manifest_stamp(manifest: PluginManifest) -> tuple:
     )
 
 
+def _entrypoint_stamps() -> list[tuple]:
+    """Cheap identity of entry-point plugins (no yaml, no source classification)."""
+    from hermes_cli.plugins_discovery import _select_entry_point_group, ENTRY_POINTS_GROUP
+    try:
+        eps = __import__("importlib.metadata", fromlist=["entry_points"]).entry_points()
+    except Exception:
+        return []
+    stamps = []
+    for ep in _select_entry_point_group(eps, ENTRY_POINTS_GROUP):
+        try:
+            dist = getattr(ep, "dist", None)
+            stamps.append((str(ep.name), str(ep.value), str(getattr(dist, "version", "") or "")))
+        except Exception:
+            continue
+    return stamps
+
+
+def _stat_signature() -> str:
+    """Parse-free cache signature: file stats over the discovery roots.
+
+    The old flow collected and ruamel-parsed every manifest just to compute the
+    signature it needed to *check* the cache — the cache never avoided the
+    ~2s scan. This one stats the same files (walk is shared with
+    :func:`scan_directory` via :func:`manifest_file_stamps`), so a hit costs
+    directory stats only, and any install/remove/edit changes mtime or the
+    file set, invalidating immediately.
+    """
+    from hermes_cli.plugins_discovery import manifest_file_stamps
+
+    enabled = _get_enabled_plugins()
+    payload = {
+        "v": _CACHE_VERSION,
+        "kind": "stat",
+        "enabled": None if enabled is None else sorted(enabled),
+        "disabled": sorted(_get_disabled_plugins()),
+        "files": manifest_file_stamps(),
+        "entrypoints": _entrypoint_stamps(),
+    }
+    blob = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    return hashlib.sha256(blob).hexdigest()
+
+
 def _index_signature(manifests: list[PluginManifest]) -> str:
     enabled = _get_enabled_plugins()
     payload = {
@@ -109,6 +155,13 @@ def _build_index(manifests: list[PluginManifest], signature: str) -> PluginCliIn
         if verdict.action not in {"load", "load_now", "defer"}:
             continue
         help_text = _help_text(manifest)
+        manifest_file = None
+        if manifest.source in {"user", "project", "bundled"} and manifest.path:
+            plugin_dir = Path(manifest.path)
+            manifest_file = next(
+                (str(f) for f in (plugin_dir / "plugin.yaml", plugin_dir / "plugin.yml") if f.is_file()),
+                None,
+            )
         for name in names:
             commands[name] = PluginCliCommand(
                 name=name,
@@ -119,6 +172,7 @@ def _build_index(manifests: list[PluginManifest], signature: str) -> PluginCliIn
                 kind=manifest.kind,
                 source=manifest.source,
                 path=manifest.path,
+                manifest_file=manifest_file,
             )
     return PluginCliIndex(commands=commands, signature=signature)
 
@@ -150,6 +204,7 @@ def _read_cache(signature: str) -> Optional[PluginCliIndex]:
                 kind=str(item.get("kind") or "standalone"),
                 source=str(item.get("source") or ""),
                 path=item.get("path"),
+                manifest_file=item.get("manifest_file"),
             )
         except KeyError:
             return None
@@ -170,6 +225,7 @@ def _write_cache(index: PluginCliIndex) -> None:
                 "kind": cmd.kind,
                 "source": cmd.source,
                 "path": cmd.path,
+                "manifest_file": cmd.manifest_file,
             }
             for name, cmd in index.commands.items()
         },
@@ -194,10 +250,13 @@ def collect_cli_manifests() -> list[PluginManifest]:
 
 
 def declared_plugin_cli_index(*, use_cache: bool = True) -> PluginCliIndex:
-    """Return the declared plugin CLI index for the active ``HERMES_HOME``."""
+    """Return the declared plugin CLI index for the active ``HERMES_HOME``.
+
+    Stat-first: the parse-free signature is checked against the in-process and
+    disk caches before a single manifest is read; only a miss pays the scan.
+    """
     home_key = str(get_hermes_home())
-    manifests = collect_cli_manifests()
-    signature = _index_signature(manifests)
+    signature = _stat_signature()
     cached = _INDEX_CACHE.get(home_key)
     if cached is not None and cached.signature == signature:
         return cached
@@ -206,6 +265,7 @@ def declared_plugin_cli_index(*, use_cache: bool = True) -> PluginCliIndex:
         if disk is not None:
             _INDEX_CACHE[home_key] = disk
             return disk
+    manifests = collect_cli_manifests()
     index = _build_index(manifests, signature)
     _INDEX_CACHE[home_key] = index
     if use_cache:

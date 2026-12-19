@@ -179,6 +179,13 @@ class PluginHost:
         env.setdefault("HERMES_PLUGIN_HOST_LOG_LEVEL", "WARNING")
         from hermes_cli.plugin_isolation import HOST_PROCESS_ENV
         env[HOST_PROCESS_ENV] = "1"
+        # The host imports user/project plugins in THIS process; let it cache
+        # their bytecode. The image pins PYTHONDONTWRITEBYTECODE=1 for the
+        # pristine baked tree, but the host would otherwise recompile every
+        # plugin source on each invocation (~1.4s per CLI dispatch, measured
+        # 2026-12-19). Plugin homes are writable and .pyc is mtime+size
+        # validated, so an edited plugin recompiles automatically.
+        env.pop("PYTHONDONTWRITEBYTECODE", None)
         return env
 
     def ensure_started(self) -> Channel:

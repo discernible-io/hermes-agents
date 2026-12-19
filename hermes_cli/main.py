@@ -3200,6 +3200,15 @@ def main():
         from hermes_cli.venv_sync import check_runtime
         from pm.paths import install_root
         probe = sys.argv[1:] in (["-h"], ["--help"], ["serve", "-h"], ["serve", "--help"])
+        if not probe:
+            # Plugin-subcommand dispatch (hermes <plugin-cmd> ...) resolves through the
+            # stat-cached CLI index and runs plugin code in this same venv; the passive
+            # PM verdict re-walks the whole venv per call (~seconds). Install/update
+            # surfaces keep the verdict via their own paths below.
+            try:
+                probe = _plugin_cli_single_target(sys.argv[1:]) is not None
+            except Exception:
+                probe = False
         problem = None if probe else check_runtime(install_root())
         if problem:
             print(f"⚠ {problem}", file=sys.stderr)

@@ -10,7 +10,7 @@ import importlib.util
 import logging
 import re
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace as _dc_replace
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Set, Tuple, Union
 
@@ -608,10 +608,52 @@ def package_manifest_version(package_dir: Path) -> str:
     return ""
 
 
+# Per-process parse memo: one CLI invocation discovers the same manifests up
+# to four times (help text, dispatch target, plugin sweep). A parse costs a
+# ruamel round-trip (~17ms each, ~62 plugins), so re-parsing per collect made
+# `hermes identyclaw --help` spend ~2s in YAML alone. Keyed by (path, source,
+# prefix); validity is (mtime_ns, size). Callers get dataclass COPIES, so the
+# loader may stamp its own fields on a manifest without poisoning the memo.
+_PARSE_MEMO: "Dict[Tuple[str, str, str], Tuple[int, int, Optional[PluginManifest]]]" = {}
+_PARSE_MEMO_MAX = 512
+
+
+def clear_parse_memo() -> None:
+    """Test hook: drop memoized manifests so the next parse goes through ruamel."""
+    _PARSE_MEMO.clear()
+
+
 def parse_manifest_file(
     manifest_file: Path, plugin_dir: Path, source: str, prefix: str
 ) -> Optional[PluginManifest]:
-    """Parse one ``plugin.yaml`` into a :class:`PluginManifest`; ``None`` (warned) on failure."""
+    """Parse one ``plugin.yaml`` into a :class:`PluginManifest`; ``None`` (warned) on failure.
+
+    Memoized by (path, source, prefix) + (mtime_ns, size): repeated discovery
+    passes within a process reuse the parse. Returns a fresh dataclass copy,
+    never the memoized instance.
+    """
+    memo_key = (str(manifest_file), source, prefix)
+    stamp = None
+    try:
+        st = manifest_file.stat()
+        stamp = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        pass  # unreadable now → parse (which warns) rather than guess
+    if stamp is not None:
+        hit = _PARSE_MEMO.get(memo_key)
+        if hit is not None and hit[0] == stamp[0] and hit[1] == stamp[1]:
+            return None if hit[2] is None else _dc_replace(hit[2])
+    parsed = _parse_manifest_file_uncached(manifest_file, plugin_dir, source, prefix)
+    if stamp is not None:
+        if len(_PARSE_MEMO) >= _PARSE_MEMO_MAX:
+            _PARSE_MEMO.pop(next(iter(_PARSE_MEMO)))
+        _PARSE_MEMO[memo_key] = (stamp[0], stamp[1], parsed)
+    return None if parsed is None else _dc_replace(parsed)
+
+
+def _parse_manifest_file_uncached(
+    manifest_file: Path, plugin_dir: Path, source: str, prefix: str
+) -> Optional[PluginManifest]:
     try:
         if yaml is None:
             logger.warning("ruamel.yaml not installed – cannot load %s", manifest_file)

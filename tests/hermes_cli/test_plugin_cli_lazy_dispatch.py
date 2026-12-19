@@ -69,10 +69,79 @@ def hermes_home(tmp_path, monkeypatch):
     monkeypatch.setenv("HERMES_ENABLE_PROJECT_PLUGINS", "0")
     monkeypatch.setenv("HERMES_BUNDLED_PLUGINS", str(bundled))
     invalidate_plugin_cli_index()
+    from hermes_cli.plugins_manifest import clear_parse_memo
+    clear_parse_memo()
     _reset_plugin_managers_for_tests()
     yield home
     invalidate_plugin_cli_index()
+    clear_parse_memo()
     _reset_plugin_managers_for_tests()
+
+
+def test_parse_memo_collapses_repeated_collects(hermes_home, monkeypatch):
+    import hermes_cli.plugins_manifest as pm
+
+    _write_plugin(hermes_home / "plugins", "memo-alpha", cli_name="memo-alpha-cli")
+    _write_plugin(hermes_home / "plugins", "memo-beta", cli_name="memo-beta-cli")
+
+    calls = {"n": 0}
+    real = pm._parse_manifest_file_uncached
+
+    def counting(*args, **kwargs):
+        calls["n"] += 1
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(pm, "_parse_manifest_file_uncached", counting)
+    from hermes_cli.plugins_discovery import collect_directory_manifests
+
+    first = collect_directory_manifests()
+    second = collect_directory_manifests()
+    assert {m.name for m in first} == {m.name for m in second}
+    assert calls["n"] == 2, f"expected one parse per file total, got {calls['n']}"
+
+
+def test_index_disk_cache_hit_serves_without_parsing(hermes_home, monkeypatch):
+    import hermes_cli.plugin_cli_index as idx
+
+    _write_plugin(hermes_home / "plugins", "cache-alpha", cli_name="cache-alpha-cli")
+    _enable(hermes_home, ["cache-alpha"])
+
+    commands = idx.declared_plugin_cli_commands()
+    assert "cache-alpha-cli" in commands
+
+    # Drop the in-process index; a fresh process would only have the disk cache.
+    invalidate_plugin_cli_index()
+
+    def boom():
+        raise AssertionError("cache hit must not collect or parse any manifest")
+
+    monkeypatch.setattr(idx, "collect_cli_manifests", boom)
+    commands_again = idx.declared_plugin_cli_commands()
+    assert "cache-alpha-cli" in commands_again
+
+
+def test_manifest_edit_invalidates_stat_signature(hermes_home):
+    import os
+    import time
+
+    import hermes_cli.plugin_cli_index as idx
+
+    plugin = _write_plugin(hermes_home / "plugins", "edit-alpha", cli_name="edit-alpha-cli")
+    _enable(hermes_home, ["edit-alpha"])
+    assert "edit-alpha-cli" in idx.declared_plugin_cli_commands()
+
+    # Rewrite the manifest with a different CLI name and bump mtime.
+    manifest_path = plugin / "plugin.yaml"
+    text = manifest_path.read_text(encoding="utf-8")
+    manifest_path.write_text(text.replace("edit-alpha-cli", "edit-alpha-two"), encoding="utf-8")
+    stamp = manifest_path.stat()
+    os.utime(manifest_path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 1_000_000_000))
+    time.sleep(0.01)
+
+    invalidate_plugin_cli_index()
+    commands = idx.declared_plugin_cli_commands()
+    assert "edit-alpha-two" in commands
+    assert "edit-alpha-cli" not in commands
 
 
 def test_provides_cli_is_parsed_from_manifest(hermes_home):
