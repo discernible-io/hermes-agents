@@ -114,10 +114,20 @@ def test_single_subcommand_target_routing_rules(monkeypatch):
     ):
         assert _single_subcommand_target(argv) is None, argv
 
-    # Single source of truth: every registered subparser key is in _BUILTIN_SUBCOMMANDS.
+    # Built-ins stay the static set; declared plugin CLI names may also appear on --help.
     _, subparsers = _build_cli_parser()
     registered = set(subparsers.choices.keys())
-    assert registered == (_BUILTIN_SUBCOMMANDS - {"help"})
+    builtins = _BUILTIN_SUBCOMMANDS - {"help"}
+    assert builtins <= registered
+    extras = registered - builtins
+    if extras:
+        from hermes_cli.plugin_cli_index import declared_plugin_cli_commands
+        from plugins.memory import discover_plugin_cli_commands
+
+        allowed = set(declared_plugin_cli_commands()) | {
+            cmd["name"] for cmd in discover_plugin_cli_commands()
+        }
+        assert extras <= allowed, extras
 
 
 def test_lazy_dispatch_preserves_ambiguous_option_values(monkeypatch):

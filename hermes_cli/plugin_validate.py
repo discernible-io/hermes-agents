@@ -535,6 +535,15 @@ def _check_capabilities(
     else:
         report.add("capability probe", True, "register() ran in isolation")
 
+    declared_cli = manifest.get("provides_cli")
+    if declared_cli not in (None, [], ()):
+        if isinstance(declared_cli, str):
+            declared_cli = [declared_cli]
+        if not isinstance(declared_cli, list) or not all(isinstance(n, str) and n.strip() for n in declared_cli):
+            report.add("provides_cli", False, "provides_cli must be a list of command names")
+        else:
+            report.add("provides_cli", True, ", ".join(declared_cli))
+
     for kind, manifest_key in (
         ("tools", "provides_tools"),
         ("hooks", "provides_hooks"),

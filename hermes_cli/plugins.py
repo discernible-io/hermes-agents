@@ -1009,6 +1009,15 @@ def discover_plugins(force: bool = False) -> None:
     get_plugin_manager().discover_and_load(force=force)
 
 
+def load_plugin_cli_command(command_name: str) -> bool:
+    """Load only the plugin that declared *command_name*; False if it is unknown or failed."""
+    from agent.safe_worker_policy import safe_worker_enabled
+
+    if safe_worker_enabled() or plugin_discovery_suppressed():
+        return False
+    return get_plugin_manager().load_cli_command_plugin(command_name)
+
+
 _background_discovery_thread: Optional[threading.Thread] = None
 _background_discovery_lock = threading.Lock()
 

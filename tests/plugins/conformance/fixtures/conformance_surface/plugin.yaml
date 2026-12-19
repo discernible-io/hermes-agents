@@ -3,6 +3,8 @@ version: "1.0.0"
 description: Frozen native plugin exercising the documented PluginContext registrars
 provides_tools:
   - conformance_echo
+provides_cli:
+  - conformance-cli
 provides_hooks:
   - pre_tool_call
   - post_tool_call

@@ -2,6 +2,8 @@ name: photon-platform
 label: iMessage via Photon
 kind: platform
 version: 0.3.0
+provides_cli:
+  - photon
 description: >
   Photon Spectrum gateway adapter for Hermes Agent.
   Connects to iMessage (and other Spectrum interfaces) through Photon's

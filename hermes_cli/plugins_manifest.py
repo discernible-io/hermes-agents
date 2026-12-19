@@ -32,6 +32,7 @@ _VALID_PLUGIN_KINDS: set[str] = {"standalone", "backend", "exclusive", "platform
 # ── Manifest v2 (#64165) parsing helpers ──────────────────────────────────
 _KNOWN_MANIFEST_FIELDS: set[str] = {
     "name", "version", "description", "author", "requires_env", "provides_tools", "provides_hooks",
+    "provides_cli",
     "kind", "hooks", "label", "optional_env", "platforms", "external_dependencies",
     "pip_dependencies", "provides_browser_providers", "provides_web_providers",
     "manifest_version", "api_version", "requires_plugins", "python_dependencies", "config_schema",
@@ -119,6 +120,25 @@ def manifest_config_keys(data: Mapping, key: str) -> list[str]:
     """Validated ``config_keys`` of a manifest mapping (malformed entries warn and are skipped)."""
     return _manifest_list(data, key, "config_keys", "a list of dotted config paths", _config_key_path,
                           "Plugin %s: config_keys entry %r must be a dotted path at least two levels deep; skipping")
+
+
+def normalize_cli_names(raw: object) -> list[str]:
+    """``provides_cli`` names: a string or list of non-empty strings; anything else is ignored."""
+    if raw is None:
+        return []
+    items = [raw] if isinstance(raw, str) else raw
+    if not isinstance(items, list):
+        return []
+    names: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        if not isinstance(item, str):
+            continue
+        name = item.strip()
+        if name and name not in seen:
+            seen.add(name)
+            names.append(name)
+    return names
 
 
 def _dependency_entry(item: object) -> Optional[dict[str, Any]]:
@@ -371,6 +391,7 @@ class PluginManifest:
     optional_env: list[str | dict[str, Any]] = field(default_factory=list)
     provides_tools: list[str] = field(default_factory=list)
     provides_hooks: list[str] = field(default_factory=list)
+    provides_cli: list[str] = field(default_factory=list)
     source: str = ""        # "bundled", "user", "project", or "entrypoint"
     path: Optional[str] = None
     # ``standalone`` (default; opt-in via plugins.enabled) | ``backend`` (pluggable backend for a core tool;
@@ -615,7 +636,9 @@ def parse_manifest_file(
             provides_tools=data.get("provides_tools", []),
             # ``hooks:`` is the spelling the bundled manifests carried for months; external copies of it
             # must keep declaring the same thing (#108371).
-            provides_hooks=data.get("provides_hooks", data.get("hooks", [])), source=source, path=str(plugin_dir),
+            provides_hooks=data.get("provides_hooks", data.get("hooks", [])),
+            provides_cli=normalize_cli_names(data.get("provides_cli")),
+            source=source, path=str(plugin_dir),
             kind=kind, key=key, requires_hermes=str(data.get("requires_hermes") or "").strip(),
             capabilities=_parse_declared_capabilities(data.get("capabilities"), name),
             **_parse_manifest_v2_fields(data, key), emits=data.get("emits") or [],

@@ -694,6 +694,17 @@ class PluginLoaderMixin:
         from hermes_cli.plugins import LoadedPlugin, PluginContext, _PLUGINS_DEBUG
         loaded = LoadedPlugin(manifest=manifest)
         plugin_key = manifest_key(manifest)
+        existing = self._plugins.get(plugin_key)
+        # CLI dispatch may load one plugin before a later full sweep. Re-running
+        # register() would duplicate tools/hooks, so keep the live module.
+        if (
+            existing is not None
+            and existing.enabled
+            and not existing.deferred
+            and existing.module is not None
+            and not existing.error
+        ):
+            return
         logger.debug(
             "Loading plugin '%s' (source=%s, kind=%s, path=%s)",
             plugin_key, manifest.source, manifest.kind, manifest.path,
@@ -984,3 +995,65 @@ class PluginLoaderMixin:
             if ep.name == manifest.name:
                 return ep.load()
         raise ImportError(f"Entry point '{manifest.name}' not found in group '{ENTRY_POINTS_GROUP}'")
+
+    def load_cli_command_plugin(self, command_name: str) -> bool:
+        """Load only the plugin that declares *command_name* in ``provides_cli``.
+
+        Does not mark the manager fully discovered, so a later ``discover_plugins()``
+        still loads the rest of the tree. Returns True when the command is registered.
+        """
+        from hermes_cli.plugin_cli_index import collect_cli_manifests, plugin_cli_command_owner
+        from hermes_cli.plugins_discovery import (
+            _get_disabled_plugins, _get_enabled_plugins, gate_manifest, resolve_manifest_winners,
+        )
+        from hermes_cli.plugins_manifest import resolve_plugin_load_order
+
+        if command_name in self._cli_commands:
+            return True
+        owner = plugin_cli_command_owner(command_name)
+        if owner is None:
+            return False
+        with self._discovery_lock, _plugin_home_scope(self.owner_home):
+            if command_name in self._cli_commands:
+                return True
+            winners = resolve_manifest_winners(collect_cli_manifests())
+            target = winners.get(owner.plugin_key)
+            if target is None:
+                return False
+            disabled, enabled = _get_disabled_plugins(), _get_enabled_plugins()
+            keys = frozenset(winners)
+            pending = {owner.plugin_key: target}
+            by_name = {manifest.name: key for key, manifest in winners.items() if manifest.name}
+            for dep in target.requires_plugins:
+                dep_id = dep.get("id") if isinstance(dep, dict) else None
+                if not dep_id:
+                    continue
+                dep_key = dep_id if dep_id in winners else by_name.get(dep_id)
+                if dep_key and dep_key in winners:
+                    pending[dep_key] = winners[dep_key]
+            for key in resolve_plugin_load_order(pending):
+                manifest = pending[key]
+                verdict = gate_manifest(manifest, disabled, enabled, keys)
+                if verdict.action == "defer":
+                    self._register_deferred_platform(manifest)
+                    try:
+                        from gateway.platform_registry import platform_registry
+
+                        platform_registry.get(self._platform_name_from_manifest(manifest))
+                    except Exception:
+                        logger.debug(
+                            "Deferred platform CLI load failed for %s; eager-loading",
+                            key, exc_info=True,
+                        )
+                        self._load_plugin(manifest)
+                elif verdict.action in {"load", "load_now"}:
+                    self._warn_python_dependencies(manifest)
+                    self._validate_plugin_config_schema(manifest)
+                    self._load_plugin(manifest)
+            if command_name not in self._cli_commands:
+                logger.warning(
+                    "Plugin '%s' declares provides_cli %r but did not register that CLI command",
+                    owner.plugin_key, command_name,
+                )
+                return False
+            return True

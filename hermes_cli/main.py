@@ -2452,9 +2452,47 @@ def _plugin_cli_discovery_needed() -> bool:
     False skips plugin discovery at argparse setup (~500-650ms). An unknown
     first token could be a plugin command OR a chat prompt — either way
     discovery is needed; for a prompt its cost amortizes over the agent run.
+    Declared ``provides_cli`` names still return True so argparse can attach
+    that one command; the loader then imports only the matching plugin.
     """
     first = _first_positional_argv()  # None = bare ``hermes`` → chat
     return first is not None and first not in _BUILTIN_SUBCOMMANDS
+
+
+def _cli_wants_plugin_command_index() -> bool:
+    """True for ``--help`` / ``completion`` / ``help``, which list plugin commands without running them."""
+    first = _first_positional_argv()
+    if first in {"help", "completion"}:
+        return True
+    if first is not None:
+        return False
+    return any(token in {"-h", "--help"} for token in sys.argv[1:])
+
+
+def _plugin_cli_single_target(argv: list[str]) -> str | None:
+    """Return a declared plugin CLI command when argv unambiguously names one."""
+    from hermes_cli._parser import PRE_ARGPARSE_INHERITED_FLAGS, top_level_value_flag_sets
+    from hermes_cli.plugin_cli_index import declared_plugin_cli_commands
+
+    required, _ = top_level_value_flag_sets()
+    fixed = required | {flag for flag, takes_value in PRE_ARGPARSE_INHERITED_FLAGS if takes_value}
+    i = 0
+    token = None
+    while i < len(argv):
+        current = argv[i]
+        if not current.startswith("-"):
+            token = current
+            break
+        flag, sep, _ = current.partition("=")
+        if flag not in fixed or flag in ("-r", "--resume"):
+            return None
+        i += 1 if sep else 2
+    if not token or token in _BUILTIN_SUBCOMMANDS:
+        return None
+    try:
+        return token if token in declared_plugin_cli_commands() else None
+    except Exception:
+        return None
 
 
 def _resolve_deferred_platform_cli_command(command_name: str | None) -> None:
@@ -2911,33 +2949,110 @@ def _attach_plugin_cli_command(subparsers, cmd_info) -> None:
         plugin_parser.set_defaults(func=cmd_info["handler_fn"])
 
 
-def _register_plugin_cli_commands(subparsers) -> None:
+def _attach_declared_plugin_cli_stubs(subparsers, seen_plugin_commands: set[str]) -> None:
+    """List declared plugin CLI commands on ``--help`` without importing plugin code."""
+    from hermes_cli.plugin_cli_index import declared_plugin_cli_commands
+
+    for command in declared_plugin_cli_commands().values():
+        if command.name in seen_plugin_commands or command.name in _BUILTIN_SUBCOMMANDS:
+            continue
+        plugin_parser = subparsers.add_parser(
+            command.name,
+            help=command.help,
+            description=command.description,
+            formatter_class=__import__("argparse").RawDescriptionHelpFormatter,
+        )
+        plugin_parser.set_defaults(func=lambda _args, _name=command.name: _run_declared_plugin_cli(_name))
+        seen_plugin_commands.add(command.name)
+
+
+def _run_declared_plugin_cli(command_name: str):
+    """Fallback handler if a stub command is invoked instead of being reparsed after load."""
+    raise SystemExit(
+        f"hermes {command_name}: plugin CLI command was listed from its manifest "
+        "but the plugin did not register a handler"
+    )
+
+
+def _attach_loaded_plugin_cli_commands(subparsers, seen_plugin_commands: set[str], only_command: str | None = None) -> None:
+    from hermes_cli.plugins import get_plugin_manager
+
+    for cmd_info in get_plugin_manager()._cli_commands.values():
+        name = cmd_info["name"]
+        if name in seen_plugin_commands:
+            continue
+        if only_command is not None and name != only_command:
+            continue
+        _attach_plugin_cli_command(subparsers, cmd_info)
+        seen_plugin_commands.add(name)
+
+
+def _discover_all_plugin_cli_commands(subparsers, seen_plugin_commands: set[str]) -> None:
+    from hermes_cli.plugins import discover_plugins, get_plugin_manager
+
+    discover_plugins()
+    # The invoked platform may still be a deferred entry; import it so its
+    # register_cli_command side effect runs before we read _cli_commands.
+    # See #54678.
+    _resolve_deferred_platform_cli_command(_first_positional_argv())
+    _attach_loaded_plugin_cli_commands(subparsers, seen_plugin_commands)
+
+
+def _register_plugin_cli_commands(subparsers, only_command: str | None = None) -> None:
     """Register plugin-provided top-level commands (each plugin builds its own argparse tree).
 
-    Skipped when the invocation targets a known built-in — eagerly importing
-    every bundled plugin module costs 500-650ms.
+    Built-in subcommands skip this path. A declared ``provides_cli`` name loads
+    only that plugin. ``--help`` lists declared names from manifests. Unknown
+    first tokens still discover every plugin so undeclared CLI commands and
+    chat prompts keep working.
     """
-    if not _plugin_cli_discovery_needed():
+    first = only_command or _first_positional_argv()
+    wants_index = only_command is None and _cli_wants_plugin_command_index()
+    if not wants_index and not only_command and not _plugin_cli_discovery_needed():
         return
     try:
         from plugins.memory import discover_plugin_cli_commands
-        from hermes_cli.plugins import discover_plugins, get_plugin_manager
         from hermes_cli.left_core_migration import recover_for_command
+        from hermes_cli.plugin_cli_index import declared_plugin_cli_commands
+        from hermes_cli.plugins import load_plugin_cli_command
 
-        recover_for_command(_first_positional_argv())
-        seen_plugin_commands = set()
-        for cmd_info in discover_plugin_cli_commands():
-            _attach_plugin_cli_command(subparsers, cmd_info)
-            seen_plugin_commands.add(cmd_info["name"])
-
-        discover_plugins()
-        # The invoked platform may still be a deferred entry; import it so its
-        # register_cli_command side effect runs before we read _cli_commands.
-        # See #54678.
-        _resolve_deferred_platform_cli_command(_first_positional_argv())
-        for cmd_info in get_plugin_manager()._cli_commands.values():
-            if cmd_info["name"] not in seen_plugin_commands:
+        recover_for_command(first)
+        seen_plugin_commands: set[str] = set()
+        memory_commands = discover_plugin_cli_commands()
+        memory_names = {cmd_info["name"] for cmd_info in memory_commands}
+        attach_memory = only_command is None or only_command in memory_names
+        if attach_memory:
+            for cmd_info in memory_commands:
+                if only_command is not None and cmd_info["name"] != only_command:
+                    continue
                 _attach_plugin_cli_command(subparsers, cmd_info)
+                seen_plugin_commands.add(cmd_info["name"])
+
+        declared = declared_plugin_cli_commands()
+        target = only_command or (first if first and first not in _BUILTIN_SUBCOMMANDS else None)
+
+        if target and target in memory_names and target not in declared:
+            return
+
+        if target and target in declared:
+            loaded = load_plugin_cli_command(target)
+            _resolve_deferred_platform_cli_command(target)
+            _attach_loaded_plugin_cli_commands(subparsers, seen_plugin_commands, only_command=target)
+            if loaded and target in seen_plugin_commands:
+                return
+            # Manifest/register mismatch or load failure: keep the old full scan
+            # so a plugin that forgot ``provides_cli`` still works after a retry.
+            _discover_all_plugin_cli_commands(subparsers, seen_plugin_commands)
+            return
+
+        if wants_index and target is None:
+            _attach_declared_plugin_cli_stubs(subparsers, seen_plugin_commands)
+            return
+
+        if not _plugin_cli_discovery_needed() and only_command is None:
+            return
+
+        _discover_all_plugin_cli_commands(subparsers, seen_plugin_commands)
     except Exception as _exc:
         logging.getLogger(__name__).debug("Plugin CLI discovery failed: %s", _exc)
 
@@ -2973,6 +3088,10 @@ def _build_cli_parser(only_command: str | None = None):
     if only_command is not None and only_command in _SINGLE_PARSER_COMMANDS:
         if only_command != "chat":
             _SUBCOMMAND_BY_NAME[only_command].register(subparsers, parser, handlers)
+        return parser, subparsers
+
+    if only_command is not None:
+        _register_plugin_cli_commands(subparsers, only_command=only_command)
         return parser, subparsers
 
     for entry in _SUBCOMMAND_ENTRIES:
@@ -3111,6 +3230,8 @@ def main():
         return
 
     only_cmd = _single_subcommand_target(sys.argv[1:])
+    if only_cmd is None:
+        only_cmd = _plugin_cli_single_target(sys.argv[1:])
     if only_cmd is not None and _build_cli_parser is _DEFAULT_BUILD_CLI_PARSER:
         parser, subparsers = _build_cli_parser(only_command=only_cmd)
     else:
