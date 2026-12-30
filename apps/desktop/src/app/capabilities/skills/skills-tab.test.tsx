@@ -15,6 +15,8 @@ import type { SkillInfo } from '@/types/hermes'
 
 import { $catalogCardView } from '../catalog/store'
 
+import { skillsQueryKey } from './skills-data'
+
 const getSkills = vi.fn()
 const getToolsets = vi.fn()
 const getProfiles = vi.fn()
@@ -79,6 +81,7 @@ vi.mock('@/components/chat/code-editor', () => ({
       if (apiRef) {
         apiRef.current = node
           ? {
+              applyText: () => undefined,
               focus: () => node.focus(),
               formatJson: () => ({ ok: true }),
               setCursor: () => node.focus()
@@ -291,6 +294,42 @@ describe('HADESK-420: Hermes Market skill detail lock toggle and Edit visibility
     expect(dialog.querySelector('.capability-markdown')).not.toBeNull()
   })
 
+  it('asks before the dialog X or the next skill drops unsaved SKILL.md text, then does what was asked', async () => {
+    await renderMarketSkills()
+    fireEvent.click(await screen.findByRole('button', { name: 'path-simulation' }))
+    const dialog = await screen.findByRole('dialog', { name: 'path-simulation' })
+    const edit = () => fireEvent.click(within(dialog).getByRole('button', { name: TRANSLATIONS.en.skills.edit }))
+    const editor = () => within(dialog).findByRole<HTMLTextAreaElement>('textbox', { name: 'SKILL.md editor' })
+    const { discardConfirm, discardTitle } = TRANSLATIONS.en.previewDraft
+
+    const answer = async (name: string) =>
+      fireEvent.click(within(await screen.findByRole('dialog', { name: discardTitle })).getByRole('button', { name }))
+
+    edit()
+    fireEvent.change(await editor(), { target: { value: 'typed' } })
+    fireEvent.click(dialog.querySelector('[data-catalog-detail-close]')!)
+    await answer(TRANSLATIONS.en.common.cancel)
+    expect((await editor()).value).toBe('typed')
+
+    // Arrow keys in the question stay there: behind it they would step to another skill.
+    fireEvent.click(dialog.querySelector('[data-catalog-detail-close]')!)
+    const cancel = within(await screen.findByRole('dialog', { name: discardTitle })).getByRole('button', {
+      name: TRANSLATIONS.en.common.cancel
+    })
+    fireEvent.keyDown(cancel, { key: 'ArrowRight' })
+    await answer(discardConfirm)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.click(await screen.findByRole('button', { name: 'path-simulation' }))
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'path-simulation' })).getByRole('button', { name: TRANSLATIONS.en.skills.edit }))
+    fireEvent.change(await screen.findByRole('textbox', { name: 'SKILL.md editor' }), { target: { value: 'typed' } })
+
+    fireEvent.click(screen.getByRole('button', { name: TRANSLATIONS.en.ui.pagination.next }))
+    await answer(discardConfirm)
+    expect(await screen.findByRole('dialog', { name: 'arxiv' })).toBeTruthy()
+    expect(screen.queryByRole('textbox', { name: 'SKILL.md editor' })).toBeNull()
+    expect(editLearningNode).not.toHaveBeenCalled()
+  })
+
   it('keeps Agent → Skills enable switch + lock toggle without an inert header lock glyph', async () => {
     await renderMarketSkills({ embedded: true, fixedMode: 'skills', fixedProfile: 'default' })
 
@@ -355,6 +394,30 @@ describe('HADESK-420: Hermes Market skill detail lock toggle and Edit visibility
     fireEvent.change(search, { target: { value: '' } })
     await screen.findByRole('heading', { name: 'path-simulation' })
     expect(screen.queryByRole('textbox', { name: 'SKILL.md editor' })).toBeNull()
+  })
+
+  it('asks about unsaved text in the Classic list only when a search selects another skill', async () => {
+    $shellChoice.set(false)
+    $catalogCardView.set(false)
+    const { container } = await renderMarketSkills({ surface: 'all' })
+    await screen.findByRole('heading', { name: 'path-simulation' })
+    fireEvent.click(
+      within(container.querySelector('main')!).getByRole('button', { name: TRANSLATIONS.en.skills.edit })
+    )
+    const editor = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'SKILL.md editor' })
+    fireEvent.change(editor, { target: { value: 'typed' } })
+
+    const search = screen.getByRole<HTMLInputElement>('textbox', { name: TRANSLATIONS.en.catalog.searchSkills })
+    const question = { name: TRANSLATIONS.en.previewDraft.discardTitle }
+    fireEvent.change(search, { target: { value: 'path' } })
+    expect(screen.queryByRole('dialog', question)).toBeNull()
+    expect(search.value).toBe('path')
+    expect(editor.isConnected).toBe(true)
+    expect(editor.value).toBe('typed')
+
+    fireEvent.change(search, { target: { value: 'arxiv' } })
+    expect(await screen.findByRole('dialog', question)).toBeTruthy()
+    expect(editor.isConnected).toBe(true)
   })
 
   it('closes the Classic skill editor on narrow viewports when a category filter closes detail even if the first entry stays selected', async () => {
@@ -430,5 +493,63 @@ describe('HADESK-420: Hermes Market skill detail lock toggle and Edit visibility
     fireEvent.click(editButton)
 
     expect($paneHeightOverride('skill-editor').get()).toBe(0)
+  })
+
+  it('never marks a revoked row enabled in cache when toggling or rolling back a same-named clean skill', async () => {
+    $shellChoice.set(false)
+    $catalogCardView.set(false)
+    const revokedTwin: SkillInfo = {
+      category: 'archive',
+      description: 'Revoked notice',
+      enabled: false,
+      name: 'twin',
+      revoked: 'Revoked notice'
+    }
+    const cleanTwin: SkillInfo = {
+      category: 'work',
+      description: 'Clean twin',
+      enabled: false,
+      name: 'twin'
+    }
+    getSkills.mockResolvedValue([revokedTwin, cleanTwin])
+
+    let resolveToggle!: () => void
+    setSkillEnabled.mockImplementationOnce(
+      () =>
+        new Promise<{ enabled: boolean; name: string; ok: boolean }>(resolve => {
+          resolveToggle = () => resolve({ enabled: true, name: 'twin', ok: true })
+        })
+    )
+
+    await renderMarketSkills({ surface: 'all' })
+    const toggle = (await screen.findAllByRole('switch', { name: 'twin' })).at(-1)!
+
+    fireEvent.click(toggle)
+    await waitFor(() => expect(setSkillEnabled).toHaveBeenCalledWith('twin', true, 'default'))
+
+    const optimistic = queryClient.getQueryData<SkillInfo[]>(skillsQueryKey('default'))!
+    expect(optimistic[0].enabled).toBe(false)
+    expect(optimistic[1].enabled).toBe(true)
+
+    await act(async () => {
+      resolveToggle()
+      await Promise.resolve()
+    })
+
+    // Disabling cleanTwin and failing must restore cleanTwin to true without enabling revokedTwin.
+    setSkillEnabled.mockRejectedValueOnce(new Error('save failed'))
+    await act(async () => {
+      queryClient.setQueryData<SkillInfo[]>(skillsQueryKey('default'), [revokedTwin, { ...cleanTwin, enabled: true }])
+    })
+    fireEvent.click(
+      screen.getAllByRole('button', { name: /twin/i }).find(b => b.textContent?.includes('Clean twin')) ??
+        screen.getAllByRole('button', { name: /twin/i }).at(-1)!
+    )
+    fireEvent.click(screen.getAllByRole('switch', { name: 'twin' }).at(-1)!)
+    await waitFor(() => {
+      const rolledBack = queryClient.getQueryData<SkillInfo[]>(skillsQueryKey('default'))!
+      expect(rolledBack[0].enabled).toBe(false)
+      expect(rolledBack[1].enabled).toBe(true)
+    })
   })
 })

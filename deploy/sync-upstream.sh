@@ -63,12 +63,7 @@ f = sys.argv[1]
 t = Path(f).read_text()
 lines = t.splitlines(keepends=True)
 note = (
-    "> **IdentyClaw Fleet Hermes (dedalo43):** branch `fleet/identyclaw`; `main` = upstream\n"
-    "> mirror only. Machine config/secrets live in `../hermes-agents-app/` (fleet root +\n"
-    "> `homes/<profile>/`), never in this checkout. Operator layer: `deploy/` — glossary and\n"
-    "> podman ops in `deploy/AGENTS.md`; Passport: github.com/discernible-io/hermes-identyclaw\n"
-    "> (IdentyClaw packages, catalog `subdir` pins). Sync: `deploy/sync-upstream.sh`;\n"
-    "> rollout: `deploy/rollout-image.sh`.\n"
+    "> **IdentyClaw Fleet Hermes:** `fleet/identyclaw`; ops in `deploy/AGENTS.md`.\n"
 )
 for i, line in enumerate(lines):
     if line.startswith("# "):
